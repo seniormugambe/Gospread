@@ -1315,18 +1315,36 @@ def _delete_uploaded_files(*urls):
     from django.core.files.storage import default_storage
 
     media_path = urlparse(settings.MEDIA_URL or "/media/").path
+    custom_domain = (getattr(settings, "AWS_S3_CUSTOM_DOMAIN", "") or "").strip().rstrip("/")
+    custom_domain_url = urlparse(
+        custom_domain if "://" in custom_domain else f"//{custom_domain}"
+    )
+    custom_host = custom_domain_url.hostname
+    malformed_domain_path_prefix = (
+        f"//{custom_domain_url.netloc}/" if custom_domain_url.netloc else ""
+    )
     for url in urls:
         if not url:
             continue
-        path = unquote(urlparse(url).path)
-        if not path.startswith(media_path):
+        parsed_url = urlparse(url)
+        path = unquote(parsed_url.path)
+        if path.startswith(media_path):
+            name = path[len(media_path):].lstrip("/")
+        elif custom_host and parsed_url.hostname == custom_host:
+            name = path.lstrip("/")
+        elif (
+            malformed_domain_path_prefix
+            and parsed_url.hostname == "https"
+            and path.startswith(malformed_domain_path_prefix)
+        ):
+            name = path[len(malformed_domain_path_prefix):]
+        else:
             continue
-        name = path[len(media_path):].lstrip("/")
         if name.startswith("uploads/") and ".." not in name:
             try:
                 default_storage.delete(name)
             except Exception:
-                logging.getLogger(__name__).warning("Could not delete stored file %s", name)
+                logger.exception("Could not delete stored file %s", name)
 
 
 class SermonViewSet(viewsets.ModelViewSet):

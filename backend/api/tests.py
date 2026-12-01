@@ -28,6 +28,7 @@ from .models import (
     SermonShort, SermonUploadSession, User, VerificationApplication, VerificationStatusHistory,
 )
 from .verification import email_verification_token_generator
+from .views import _delete_uploaded_files
 
 
 class PublicProfileTests(APITestCase):
@@ -1092,6 +1093,75 @@ class GospelNuggetCreateTests(APITestCase):
         response = self.post_short(sermon=sermon.id)
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class UploadedMediaDeletionTests(APITestCase):
+    def test_deleting_sermon_removes_r2_media_and_thumbnail(self):
+        user = User.objects.create_user(
+            username="delete-media", email="delete-media@example.com", password="StrongPass123!"
+        )
+        church = Church.objects.create(name="Delete Media Church", slug="delete-media", owner=user)
+        self.client.force_authenticate(user=user)
+        domain = "pub-test.r2.dev"
+
+        with tempfile.TemporaryDirectory() as media_root, override_settings(
+            MEDIA_ROOT=media_root,
+            MEDIA_URL="/media/",
+            AWS_S3_CUSTOM_DOMAIN=domain,
+        ):
+            media_name = default_storage.save(
+                "uploads/sermons/video.mp4",
+                SimpleUploadedFile("video.mp4", b"video-bytes"),
+            )
+            thumbnail_name = default_storage.save(
+                "uploads/thumbnails/thumb.jpg",
+                SimpleUploadedFile("thumb.jpg", b"image-bytes"),
+            )
+            sermon = Sermon.objects.create(
+                church=church,
+                title="Delete sermon",
+                speaker="Pastor",
+                media_url=f"https://{domain}/{media_name}",
+                thumbnail_url=f"https://{domain}/{thumbnail_name}",
+            )
+
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.delete(f"/api/v1/sermons/{sermon.id}/")
+
+            self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+            self.assertFalse(default_storage.exists(media_name))
+            self.assertFalse(default_storage.exists(thumbnail_name))
+
+    def test_deletes_upload_referenced_by_r2_public_domain_url(self):
+        domain = "pub-test.r2.dev"
+        with tempfile.TemporaryDirectory() as media_root, override_settings(
+            MEDIA_ROOT=media_root,
+            MEDIA_URL="/media/",
+            AWS_S3_CUSTOM_DOMAIN=domain,
+        ):
+            name = "uploads/sermons/video.mp4"
+            for url in (f"https://{domain}/{name}", f"https://https//{domain}/{name}"):
+                default_storage.save(name, SimpleUploadedFile("video.mp4", b"video-bytes"))
+
+                _delete_uploaded_files(url)
+
+                self.assertFalse(default_storage.exists(name))
+
+    def test_does_not_delete_upload_referenced_by_an_external_url(self):
+        domain = "pub-test.r2.dev"
+        with tempfile.TemporaryDirectory() as media_root, override_settings(
+            MEDIA_ROOT=media_root,
+            MEDIA_URL="/media/",
+            AWS_S3_CUSTOM_DOMAIN=domain,
+        ):
+            name = default_storage.save(
+                "uploads/sermons/video.mp4",
+                SimpleUploadedFile("video.mp4", b"video-bytes"),
+            )
+
+            _delete_uploaded_files(f"https://external.example/{name}")
+
+            self.assertTrue(default_storage.exists(name))
 
 
 class SermonUploadSessionTests(APITestCase):
