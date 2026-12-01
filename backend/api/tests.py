@@ -664,6 +664,21 @@ class AudioSpaceCollaborationTests(APITestCase):
             ministry_name="Grace Church",
         )
 
+    @override_settings(
+        LIVEKIT_URL="wss://your-livekit-server.livekit.cloud",
+        LIVEKIT_API_KEY="your_api_key_here",
+        LIVEKIT_API_SECRET="your_api_secret_here",
+    )
+    def test_placeholder_livekit_credentials_are_rejected(self):
+        self.client.force_authenticate(user=self.host)
+        response = self.client.post(reverse("audio-space-token"), {
+            "room_name": "new-livekit-room",
+            "can_publish": True,
+        }, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(response.data["code"], "livekit_credentials_missing")
+
     def test_listener_cannot_request_a_publishing_token(self):
         self.client.force_authenticate(user=self.member)
 

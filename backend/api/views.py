@@ -64,6 +64,31 @@ except ImportError:  # local development without boto3
     STORAGE_ERRORS = (OSError,)
 
 
+def _livekit_is_configured():
+    livekit_url = getattr(settings, "LIVEKIT_URL", "").strip()
+    api_key = getattr(settings, "LIVEKIT_API_KEY", "").strip()
+    api_secret = getattr(settings, "LIVEKIT_API_SECRET", "").strip()
+    placeholders = (
+        not livekit_url,
+        "your-livekit" in livekit_url.lower(),
+        not api_key,
+        api_key.lower().startswith("your_"),
+        not api_secret,
+        api_secret.lower().startswith("your_"),
+    )
+    if any(placeholders):
+        return False
+    return livekit_url.startswith(("ws://", "wss://", "http://", "https://"))
+
+
+def _livekit_browser_url(livekit_url):
+    if livekit_url.startswith("https://"):
+        return "wss://" + livekit_url[len("https://"):].rstrip("/")
+    if livekit_url.startswith("http://"):
+        return "ws://" + livekit_url[len("http://"):].rstrip("/")
+    return livekit_url.rstrip("/")
+
+
 def _storage_error_reason(error):
     """Short, non-sensitive reason for a failed storage save: the S3 error code or the exception class."""
     for candidate in (error, error.__cause__):
@@ -103,6 +128,8 @@ def _run_livekit_room_call(method_name, request):
         livekit_url = getattr(settings, "LIVEKIT_URL", "")
         api_key = getattr(settings, "LIVEKIT_API_KEY", "")
         api_secret = getattr(settings, "LIVEKIT_API_SECRET", "")
+        if not _livekit_is_configured():
+            raise RuntimeError("LiveKit credentials are missing or contain placeholder values.")
         async with livekit_api.LiveKitAPI(livekit_url, api_key, api_secret) as lk:
             return await getattr(lk.room, method_name)(request)
 
@@ -1095,8 +1122,11 @@ class AudioSpaceTokenView(generics.GenericAPIView):
         livekit_url = getattr(settings, "LIVEKIT_URL", "")
         api_key = getattr(settings, "LIVEKIT_API_KEY", "")
         api_secret = getattr(settings, "LIVEKIT_API_SECRET", "")
-        if not livekit_url or not api_key or not api_secret:
-            return Response({"detail": "LiveKit is not configured on the backend."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        if not _livekit_is_configured():
+            return Response({
+                "detail": "LiveKit is not configured correctly on the backend.",
+                "code": "livekit_credentials_missing",
+            }, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
         created_space = space is None
         if created_space:
@@ -1134,7 +1164,7 @@ class AudioSpaceTokenView(generics.GenericAPIView):
             ]
         token = livekit_api.AccessToken(api_key, api_secret).with_identity(identity).with_name(
             display_name
-        ).with_grants(livekit_api.VideoGrants(
+        ).with_ttl(timedelta(hours=24)).with_grants(livekit_api.VideoGrants(
             room_join=True,
             room=room_name,
             can_publish=can_publish,
@@ -1143,7 +1173,7 @@ class AudioSpaceTokenView(generics.GenericAPIView):
             can_publish_sources=publish_sources,
         ))
         return Response({
-            "server_url": livekit_url,
+            "server_url": _livekit_browser_url(livekit_url),
             "participant_token": token.to_jwt(),
             "room_name": room_name,
             "identity": identity,

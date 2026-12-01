@@ -21,6 +21,7 @@ psycopg[binary]==3.3.5
 propcache==0.5.2
 protobuf==7.36.1
 PyJWT==2.9.0
+python-dotenv>=1.0,<2
 sqlparse==0.5.5
 types-protobuf==7.35.1.20260906
 typing_extensions==4.16.0
