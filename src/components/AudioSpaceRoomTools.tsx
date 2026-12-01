@@ -1,6 +1,6 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Hand, MessageCircle, Mic, MicOff, Send, Shield, UserMinus, UserPlus } from 'lucide-react';
-import { Room, RoomEvent, RemoteParticipant } from 'livekit-client';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { Hand, MessageCircle, Mic, MicOff, Monitor, MonitorOff, Send, Shield, UserMinus, UserPlus } from 'lucide-react';
+import { LocalTrack, RemoteTrack, Room, RoomEvent, RemoteParticipant, Track } from 'livekit-client';
 import { djangoApi } from '../services/djangoApi';
 
 interface RoomMessage {
@@ -15,6 +15,12 @@ interface SpeakerRequest {
   name: string;
 }
 
+interface PresentationTrack {
+  identity: string;
+  name: string;
+  track: LocalTrack | RemoteTrack;
+}
+
 type RoomRole = 'host' | 'cohost' | 'speaker' | 'listener';
 
 interface AudioSpaceRoomToolsProps {
@@ -22,12 +28,13 @@ interface AudioSpaceRoomToolsProps {
   roomName: string;
   canManage: boolean;
   isHost: boolean;
+  onRoleChange?: (role: 'host' | 'cohost' | 'speaker' | 'listener') => void;
 }
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost }: AudioSpaceRoomToolsProps) {
+export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost, onRoleChange }: AudioSpaceRoomToolsProps) {
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [requests, setRequests] = useState<SpeakerRequest[]>([]);
   const [participants, setParticipants] = useState<RemoteParticipant[]>([]);
@@ -36,8 +43,11 @@ export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost 
   const [messageText, setMessageText] = useState('');
   const [canSpeak, setCanSpeak] = useState(false);
   const [isMicEnabled, setIsMicEnabled] = useState(false);
+  const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [presentation, setPresentation] = useState<PresentationTrack | null>(null);
   const [requestSent, setRequestSent] = useState(false);
   const [error, setError] = useState('');
+  const presentationVideoRef = useRef<HTMLVideoElement | null>(null);
 
   const localParticipant = room?.localParticipant;
   const localName = localParticipant?.name || 'Listener';
@@ -49,6 +59,39 @@ export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost 
   const syncParticipants = () => {
     if (!room) return;
     setParticipants(Array.from(room.remoteParticipants.values()));
+  };
+
+  const syncPresentation = () => {
+    if (!room) {
+      setPresentation(null);
+      setIsScreenSharing(false);
+      return;
+    }
+
+    const localPublication = room.localParticipant.getTrackPublication(Track.Source.ScreenShare);
+    if (localPublication?.track) {
+      setPresentation({
+        identity: room.localParticipant.identity,
+        name: room.localParticipant.name || 'You',
+        track: localPublication.track,
+      });
+      setIsScreenSharing(true);
+      return;
+    }
+
+    setIsScreenSharing(false);
+    for (const participant of room.remoteParticipants.values()) {
+      const publication = participant.getTrackPublication(Track.Source.ScreenShare);
+      if (publication?.track) {
+        setPresentation({
+          identity: participant.identity,
+          name: participant.name || participant.identity,
+          track: publication.track,
+        });
+        return;
+      }
+    }
+    setPresentation(null);
   };
 
   useEffect(() => {
@@ -74,6 +117,7 @@ export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost 
       setIsMicEnabled(room.localParticipant.isMicrophoneEnabled);
       if (!allowed) setIsMicEnabled(false);
       if (allowed) setRequestSent(false);
+      onRoleChange?.(isHost ? 'host' : allowed ? 'speaker' : 'listener');
     };
     const handleData = (payload: Uint8Array, participant?: RemoteParticipant) => {
       if (!participant) return;
@@ -106,7 +150,10 @@ export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost 
         } else if (event.type === 'role_update' && event.identity === room.localParticipant.identity) {
           if (event.role === 'cohost' || event.role === 'speaker' || event.role === 'listener') {
             setAssignedRole(event.role);
+            onRoleChange?.(event.role);
           }
+        } else if (event.type === 'stop_presentation' && event.identity === room.localParticipant.identity) {
+          void room.localParticipant.setScreenShareEnabled(false).then(() => syncPresentation());
         }
       } catch {
         setError('Received an unreadable Audio Space message.');
@@ -123,20 +170,44 @@ export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost 
         });
       }
     };
+    const handleTrackSubscribed = (track: RemoteTrack) => {
+      if (track.source === Track.Source.ScreenShare) syncPresentation();
+      syncParticipants();
+    };
+    const handleTrackUnsubscribed = (track: RemoteTrack) => {
+      if (track.source === Track.Source.ScreenShare) syncPresentation();
+      syncParticipants();
+    };
 
     syncParticipants();
     syncLocalPermissions();
+    syncPresentation();
     room.on(RoomEvent.ParticipantConnected, syncParticipants);
     room.on(RoomEvent.ParticipantDisconnected, syncParticipants);
     room.on(RoomEvent.ParticipantPermissionsChanged, handlePermissionsChanged);
     room.on(RoomEvent.DataReceived, handleData);
+    room.on(RoomEvent.TrackSubscribed, handleTrackSubscribed);
+    room.on(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed);
+    room.on(RoomEvent.LocalTrackUnpublished, syncPresentation);
     return () => {
       room.off(RoomEvent.ParticipantConnected, syncParticipants);
       room.off(RoomEvent.ParticipantDisconnected, syncParticipants);
       room.off(RoomEvent.ParticipantPermissionsChanged, handlePermissionsChanged);
       room.off(RoomEvent.DataReceived, handleData);
+      room.off(RoomEvent.TrackSubscribed, handleTrackSubscribed);
+      room.off(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed);
+      room.off(RoomEvent.LocalTrackUnpublished, syncPresentation);
     };
   }, [room, canModerate, roomName]);
+
+  useEffect(() => {
+    const video = presentationVideoRef.current;
+    if (!video || !presentation) return;
+    presentation.track.attach(video);
+    return () => {
+      presentation.track.detach(video);
+    };
+  }, [presentation]);
 
   useEffect(() => {
     if (!canModerate || !roomName) return;
@@ -202,6 +273,22 @@ export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost 
     }
   };
 
+  const toggleScreenShare = async () => {
+    if (!room || !canSpeak) return;
+    try {
+      await room.localParticipant.setScreenShareEnabled(!isScreenSharing, { audio: true });
+      syncPresentation();
+      setError('');
+    } catch (screenError) {
+      if (screenError instanceof DOMException && screenError.name === 'NotAllowedError') return;
+      setError(screenError instanceof Error ? screenError.message : 'Could not start screen sharing.');
+    }
+  };
+
+  const stopPresentation = async (participant: RemoteParticipant) => {
+    if (!await publish({ type: 'stop_presentation', identity: participant.identity })) return;
+  };
+
   const manageParticipant = async (participant: RemoteParticipant, role: 'speaker' | 'cohost' | 'listener' | 'remove') => {
     try {
       await djangoApi.setAudioSpaceParticipantRole(roomName, participant.identity, role, participant.name || participant.identity);
@@ -229,6 +316,22 @@ export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost 
   return (
     <section className="grid gap-4 rounded-2xl border border-slate-800 bg-slate-950/60 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(260px,0.8fr)]">
       <div className="space-y-3">
+        {presentation && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="flex items-center gap-2 text-sm font-black text-white">
+                <Monitor className="h-4 w-4 text-sky-300" />
+                Presentation by {presentation.name}
+              </h2>
+              {presentation.identity === room?.localParticipant.identity && (
+                <button type="button" onClick={() => void toggleScreenShare()} className="rounded-lg border border-slate-700 px-2.5 py-1 text-[10px] font-bold text-slate-200 hover:bg-slate-800">
+                  Stop sharing
+                </button>
+              )}
+            </div>
+            <video ref={presentationVideoRef} controls autoPlay muted={presentation.identity === room?.localParticipant.identity} playsInline className="aspect-video w-full rounded-xl border border-slate-800 bg-black object-contain" />
+          </div>
+        )}
         <div className="flex items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-sm font-black text-white"><MessageCircle className="h-4 w-4 text-fuchsia-300" /> Room chat</h2>
           <div className="flex items-center gap-2">
@@ -252,10 +355,16 @@ export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost 
         </form>
         <div className="flex flex-wrap gap-2">
           {canSpeak ? (
-            <button type="button" onClick={() => void toggleMicrophone()} className="flex items-center gap-2 rounded-full border border-slate-700 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800">
-              {isMicEnabled ? <MicOff className="h-4 w-4 text-rose-400" /> : <Mic className="h-4 w-4 text-emerald-400" />}
-              {isMicEnabled ? 'Turn mic off' : 'Start speaking'}
-            </button>
+            <>
+              <button type="button" onClick={() => void toggleMicrophone()} className="flex items-center gap-2 rounded-full border border-slate-700 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800">
+                {isMicEnabled ? <MicOff className="h-4 w-4 text-rose-400" /> : <Mic className="h-4 w-4 text-emerald-400" />}
+                {isMicEnabled ? 'Turn mic off' : 'Start speaking'}
+              </button>
+              <button type="button" onClick={() => void toggleScreenShare()} className="flex items-center gap-2 rounded-full border border-sky-500/40 px-4 py-2 text-xs font-bold text-sky-200 hover:bg-sky-500/10">
+                {isScreenSharing ? <MonitorOff className="h-4 w-4 text-rose-400" /> : <Monitor className="h-4 w-4 text-sky-400" />}
+                {isScreenSharing ? 'Stop presenting' : 'Present screen'}
+              </button>
+            </>
           ) : (
             <button type="button" onClick={() => void requestToSpeak()} disabled={requestSent} className="flex items-center gap-2 rounded-full border border-amber-400/40 px-4 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/10 disabled:opacity-60">
               <Hand className="h-4 w-4" /> {requestSent ? 'Request sent' : 'Request to speak'}
@@ -290,12 +399,18 @@ export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost 
           {participants.map(participant => {
             const role = roles[participant.identity] || (participant.permissions?.canPublish ? 'speaker' : 'listener');
             const canAppointCohost = isHost && participant.identity.startsWith('user-') && role !== 'cohost';
+            const isPresenting = Boolean(participant.getTrackPublication(Track.Source.ScreenShare));
             return (
               <div key={participant.identity} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900/70 px-3 py-2">
                 <span className="min-w-0 flex-1 truncate text-xs font-bold text-slate-200">{participantNames.get(participant.identity)}</span>
                 <span className="text-[10px] uppercase text-slate-400">{role}</span>
                 {canModerate && (
                   <div className="flex gap-1.5">
+                    {isPresenting && (
+                      <button type="button" onClick={() => void stopPresentation(participant)} className="rounded-lg border border-sky-500/40 px-2 py-1 text-[10px] font-bold text-sky-200 hover:bg-sky-500/10">
+                        Stop share
+                      </button>
+                    )}
                     <button type="button" onClick={() => void manageParticipant(participant, role === 'speaker' || role === 'cohost' ? 'listener' : 'speaker')} className="rounded-lg border border-slate-700 px-2 py-1 text-[10px] font-bold text-slate-200 hover:bg-slate-800">
                       {role === 'speaker' || role === 'cohost' ? 'Mute' : 'Allow mic'}
                     </button>

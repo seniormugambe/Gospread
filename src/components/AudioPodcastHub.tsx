@@ -493,6 +493,7 @@ export default function AudioPodcastHub({
               roomName={activeAudioSpace.roomName}
               canManage={localRole === 'host' || localRole === 'cohost'}
               isHost={localRole === 'host'}
+              onRoleChange={role => setLocalRole(role)}
             />
           </motion.div>
         ) : (

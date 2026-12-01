@@ -673,6 +673,37 @@ class AudioSpaceCollaborationTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
+    @override_settings(
+        LIVEKIT_URL="wss://livekit.example",
+        LIVEKIT_API_KEY="test-key",
+        LIVEKIT_API_SECRET="test-secret",
+    )
+    @patch("api.views.livekit_api.AccessToken")
+    def test_guest_keeps_stable_identity_and_regains_approved_speaker_permission(self, access_token):
+        identity = "guest-a1b2c3d4e5f6"
+        AudioSpaceParticipant.objects.create(
+            audio_space=self.space,
+            identity=identity,
+            display_name="Guest",
+            role=AudioSpaceParticipant.Role.SPEAKER,
+        )
+        token = access_token.return_value
+        token.with_identity.return_value = token
+        token.with_name.return_value = token
+        token.with_grants.return_value = token
+        token.to_jwt.return_value = "guest-test-jwt"
+
+        response = self.client.post(reverse("audio-space-token"), {
+            "room_name": self.space.room_name,
+            "guest_identity": identity,
+        }, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["identity"], identity)
+        self.assertEqual(response.data["role"], "speaker")
+        token.with_identity.assert_called_once_with(identity)
+        self.assertTrue(token.with_grants.call_args.args[0].can_publish)
+
     @patch("api.views._run_livekit_room_call")
     def test_only_host_can_end_a_space_and_delete_the_live_room(self, room_call):
         self.client.force_authenticate(user=self.member)
@@ -722,6 +753,9 @@ class AudioSpaceCollaborationTests(APITestCase):
         grants = token.with_grants.call_args.args[0]
         self.assertTrue(grants.can_publish)
         self.assertTrue(grants.can_publish_data)
+        self.assertIn(1, grants.can_publish_sources)
+        self.assertIn(3, grants.can_publish_sources)
+        self.assertIn(4, grants.can_publish_sources)
 
     @patch("api.views._run_livekit_room_call")
     def test_host_can_promote_a_room_participant_to_speaker(self, room_call):
@@ -743,6 +777,7 @@ class AudioSpaceCollaborationTests(APITestCase):
         ).exists())
         update_request = room_call.call_args.args[1]
         self.assertTrue(update_request.permission.can_publish)
+        self.assertIn(3, update_request.permission.can_publish_sources)
 
     @patch("api.views._run_livekit_room_call")
     def test_only_authenticated_participants_can_become_cohosts(self, room_call):

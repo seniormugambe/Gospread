@@ -515,9 +515,18 @@ class DjangoApiClient {
   }
 
   public async createAudioSpaceToken(roomName: string, canPublish = false, metadata?: { title?: string; topic?: string; ministry_name?: string }): Promise<AudioSpaceTokenResponse> {
+    let guestIdentity = '';
+    if (typeof window !== 'undefined') {
+      const storageKey = 'gospread_audio_guest_identity';
+      guestIdentity = window.localStorage.getItem(storageKey) || '';
+      if (!/^guest-[A-Za-z0-9_-]{8,64}$/.test(guestIdentity)) {
+        guestIdentity = `guest-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        window.localStorage.setItem(storageKey, guestIdentity);
+      }
+    }
     return this.request<AudioSpaceTokenResponse>('/audio-spaces/token/', {
       method: 'POST',
-      body: JSON.stringify({ room_name: roomName, can_publish: canPublish, ...metadata }),
+      body: JSON.stringify({ room_name: roomName, can_publish: canPublish, guest_identity: guestIdentity, ...metadata }),
     });
   }
 

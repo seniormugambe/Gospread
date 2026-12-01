@@ -32,6 +32,7 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from livekit import api as livekit_api
+from livekit.protocol import models as livekit_models
 from .models import (
     AudioSpace, AudioSpaceParticipant, Church, ChurchEvent, CommunityComment, CommunityPost, DiscoveryImpression, Donation, FeedbackSubmission, GivingFund,
     LiveStream, LiveStreamChatMessage, LiveStreamViewer, PaymentGatewayCheckout, PayoutAccount, PrayerComment,
@@ -1080,7 +1081,11 @@ class AudioSpaceTokenView(generics.GenericAPIView):
         identity = f"user-{request.user.id}" if request.user.is_authenticated else ""
         if not identity:
             import uuid
-            identity = f"guest-{uuid.uuid4().hex[:8]}"
+            requested_identity = str(request.data.get("guest_identity", "")).strip()
+            if re.fullmatch(r"guest-[A-Za-z0-9_-]{8,64}", requested_identity):
+                identity = requested_identity
+            else:
+                identity = f"guest-{uuid.uuid4().hex[:8]}"
         role = AudioSpaceParticipant.objects.filter(audio_space=space, identity=identity).values_list("role", flat=True).first() if space else None
         is_host = not space or (request.user.is_authenticated and space.host_id == request.user.id)
         can_publish = is_host or role in (AudioSpaceParticipant.Role.SPEAKER, AudioSpaceParticipant.Role.COHOST)
@@ -1119,6 +1124,14 @@ class AudioSpaceTokenView(generics.GenericAPIView):
 
         display_name = (request.user.get_full_name() or request.user.username) if request.user.is_authenticated else "Listener"
 
+        publish_sources = []
+        if can_publish:
+            publish_sources = [
+                livekit_models.TrackSource.MICROPHONE,
+                livekit_models.TrackSource.CAMERA,
+                livekit_models.TrackSource.SCREEN_SHARE,
+                livekit_models.TrackSource.SCREEN_SHARE_AUDIO,
+            ]
         token = livekit_api.AccessToken(api_key, api_secret).with_identity(identity).with_name(
             display_name
         ).with_grants(livekit_api.VideoGrants(
@@ -1127,6 +1140,7 @@ class AudioSpaceTokenView(generics.GenericAPIView):
             can_publish=can_publish,
             can_publish_data=True,
             can_subscribe=True,
+            can_publish_sources=publish_sources,
         ))
         return Response({
             "server_url": livekit_url,
@@ -1234,6 +1248,12 @@ class AudioSpaceParticipantsView(generics.GenericAPIView):
                 return Response({"identity": identity, "role": "removed"})
 
             can_publish = role in (AudioSpaceParticipant.Role.SPEAKER, AudioSpaceParticipant.Role.COHOST)
+            publish_sources = [
+                livekit_models.TrackSource.MICROPHONE,
+                livekit_models.TrackSource.CAMERA,
+                livekit_models.TrackSource.SCREEN_SHARE,
+                livekit_models.TrackSource.SCREEN_SHARE_AUDIO,
+            ] if can_publish else []
             _run_livekit_room_call(
                 "update_participant",
                 livekit_api.UpdateParticipantRequest(
@@ -1243,6 +1263,7 @@ class AudioSpaceParticipantsView(generics.GenericAPIView):
                         can_publish=can_publish,
                         can_publish_data=True,
                         can_subscribe=True,
+                        can_publish_sources=publish_sources,
                     ),
                 ),
             )
