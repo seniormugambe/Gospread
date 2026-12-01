@@ -45,6 +45,7 @@ export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost,
   const [isMicEnabled, setIsMicEnabled] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [presentation, setPresentation] = useState<PresentationTrack | null>(null);
+  const [isAudioBlocked, setIsAudioBlocked] = useState(false);
   const [requestSent, setRequestSent] = useState(false);
   const [error, setError] = useState('');
   const presentationVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -178,10 +179,12 @@ export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost,
       if (track.source === Track.Source.ScreenShare) syncPresentation();
       syncParticipants();
     };
+    const handleAudioPlaybackStatus = (enabled: boolean) => setIsAudioBlocked(!enabled);
 
     syncParticipants();
     syncLocalPermissions();
     syncPresentation();
+    setIsAudioBlocked(!room.canPlaybackAudio);
     room.on(RoomEvent.ParticipantConnected, syncParticipants);
     room.on(RoomEvent.ParticipantDisconnected, syncParticipants);
     room.on(RoomEvent.ParticipantPermissionsChanged, handlePermissionsChanged);
@@ -189,6 +192,7 @@ export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost,
     room.on(RoomEvent.TrackSubscribed, handleTrackSubscribed);
     room.on(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed);
     room.on(RoomEvent.LocalTrackUnpublished, syncPresentation);
+    room.on(RoomEvent.AudioPlaybackStatusChanged, handleAudioPlaybackStatus);
     return () => {
       room.off(RoomEvent.ParticipantConnected, syncParticipants);
       room.off(RoomEvent.ParticipantDisconnected, syncParticipants);
@@ -197,6 +201,7 @@ export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost,
       room.off(RoomEvent.TrackSubscribed, handleTrackSubscribed);
       room.off(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed);
       room.off(RoomEvent.LocalTrackUnpublished, syncPresentation);
+      room.off(RoomEvent.AudioPlaybackStatusChanged, handleAudioPlaybackStatus);
     };
   }, [room, canModerate, roomName]);
 
@@ -331,6 +336,15 @@ export default function AudioSpaceRoomTools({ room, roomName, canManage, isHost,
             </div>
             <video ref={presentationVideoRef} controls autoPlay muted={presentation.identity === room?.localParticipant.identity} playsInline className="aspect-video w-full rounded-xl border border-slate-800 bg-black object-contain" />
           </div>
+        )}
+        {isAudioBlocked && (
+          <button
+            type="button"
+            onClick={() => void room?.startAudio().then(() => setIsAudioBlocked(false)).catch(() => setIsAudioBlocked(true))}
+            className="w-full rounded-xl border border-amber-400/40 bg-amber-500/10 px-4 py-2.5 text-xs font-black text-amber-200"
+          >
+            Tap to enable room audio
+          </button>
         )}
         <div className="flex items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-sm font-black text-white"><MessageCircle className="h-4 w-4 text-fuchsia-300" /> Room chat</h2>

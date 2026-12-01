@@ -30,7 +30,7 @@ import { AudioTrack } from '../data/gospelData';
 import { djangoApi } from '../services/djangoApi';
 import { GivingTarget } from './GivingModal';
 import { ActiveAudioSpace } from './AudioSpaceStudio';
-import { Room, RoomEvent, RemoteTrack } from 'livekit-client';
+import { Room, RoomEvent, RemoteTrack, Track } from 'livekit-client';
 import AudioSpaceRoomTools from './AudioSpaceRoomTools';
 import { buildShareUrl } from '../lib/invites';
 
@@ -100,6 +100,7 @@ export default function AudioPodcastHub({
   }, [autoJoinAudioSpace, activeAudioSpace?.roomName]);
 
   const [isConnectedToSpace, setIsConnectedToSpace] = useState(false);
+  const [isAudioBlocked, setIsAudioBlocked] = useState(false);
 
   const syncParticipantCount = (room: Room) => {
     setParticipantCount(room.remoteParticipants.size + 1);
@@ -125,6 +126,7 @@ export default function AudioPodcastHub({
     setRemoteParticipants([]);
     setLocalRole('listener');
     setShowJoinModal(false);
+    setIsAudioBlocked(false);
   };
 
   const shareAudioSpace = async () => {
@@ -177,15 +179,18 @@ export default function AudioPodcastHub({
       const room = new Room();
 
       const playTrack = (track: RemoteTrack) => {
+        if (track.kind !== Track.Kind.Audio) return;
         if (attachedTrackSidsRef.current.has(track.sid)) return;
         const element = track.attach();
         element.autoplay = true;
         document.body.appendChild(element);
         audioElementsRef.current.push(element);
         attachedTrackSidsRef.current.add(track.sid);
+        void element.play().catch(() => setIsAudioBlocked(true));
       };
 
       room.on(RoomEvent.TrackSubscribed, (track) => playTrack(track));
+      room.on(RoomEvent.AudioPlaybackStatusChanged, enabled => setIsAudioBlocked(!enabled));
       room.on(RoomEvent.ParticipantConnected, () => syncParticipantCount(room));
       room.on(RoomEvent.ParticipantDisconnected, () => syncParticipantCount(room));
       room.on(RoomEvent.ActiveSpeakersChanged, () => syncParticipantCount(room));
@@ -210,6 +215,12 @@ export default function AudioPodcastHub({
           if (publication.track) playTrack(publication.track);
         });
       });
+      try {
+        await room.startAudio();
+        setIsAudioBlocked(false);
+      } catch {
+        setIsAudioBlocked(true);
+      }
       syncParticipantCount(room);
 
       listenerRoomRef.current = room;
@@ -453,6 +464,15 @@ export default function AudioPodcastHub({
                 <Waves className="w-4 h-4 animate-bounce" />
                 <span>Host is broadcasting audio live</span>
               </div>
+              {isAudioBlocked && (
+                <button
+                  type="button"
+                  onClick={() => void listenerRoomRef.current?.startAudio().then(() => setIsAudioBlocked(false)).catch(() => setIsAudioBlocked(true))}
+                  className="rounded-full border border-amber-400/50 bg-amber-500/10 px-4 py-2 text-xs font-black text-amber-200"
+                >
+                  Tap to enable host audio
+                </button>
+              )}
             </div>
 
             <div className="bg-slate-950/60 rounded-2xl border border-slate-800 p-4 space-y-3">
@@ -590,6 +610,15 @@ export default function AudioPodcastHub({
                 <Waves className="w-4 h-4 animate-bounce" />
                 <span>Host is broadcasting audio live</span>
               </div>
+              {isAudioBlocked && (
+                <button
+                  type="button"
+                  onClick={() => void listenerRoomRef.current?.startAudio().then(() => setIsAudioBlocked(false)).catch(() => setIsAudioBlocked(true))}
+                  className="rounded-full border border-amber-400/50 bg-amber-500/10 px-4 py-2 text-xs font-black text-amber-200"
+                >
+                  Tap to enable host audio
+                </button>
+              )}
             </div>
 
             {/* Connected Attendees & Listeners Grid */}

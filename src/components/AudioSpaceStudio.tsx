@@ -1,7 +1,7 @@
 import React, { FormEvent, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Circle, Clock, Loader2, Mic, Mic2, Share2, Square, Users, AlertTriangle, Radio, Signal, Headphones, Waves } from 'lucide-react';
 import { UserSession } from './AuthModal';
-import { Room, RoomEvent, RemoteTrack } from 'livekit-client';
+import { Room, RoomEvent, RemoteTrack, Track } from 'livekit-client';
 import { djangoApi } from '../services/djangoApi';
 import { INVITE_CALL_TO_ACTION, buildShareUrl } from '../lib/invites';
 import AudioSpaceRoomTools from './AudioSpaceRoomTools';
@@ -43,6 +43,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
   const [recordingTitle, setRecordingTitle] = useState('');
   const [recordingDescription, setRecordingDescription] = useState('');
   const [recordingSpeaker, setRecordingSpeaker] = useState('');
+  const [isAudioBlocked, setIsAudioBlocked] = useState(false);
   const [showQuitConfirm, setShowQuitConfirm] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
@@ -72,6 +73,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
   };
 
   const playRemoteAudio = (track: RemoteTrack) => {
+    if (track.kind !== Track.Kind.Audio) return;
     if (attachedAudioTrackSidsRef.current.has(track.sid)) return;
     const element = document.createElement('audio');
     element.autoplay = true;
@@ -142,6 +144,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
         room.on(RoomEvent.ParticipantDisconnected, () => syncListenerCount(room));
         room.on(RoomEvent.ActiveSpeakersChanged, () => syncListenerCount(room));
         room.on(RoomEvent.TrackSubscribed, track => handleSubscribedTrack(track));
+        room.on(RoomEvent.AudioPlaybackStatusChanged, enabled => setIsAudioBlocked(!enabled));
         room.on(RoomEvent.Disconnected, () => {
           if (roomRef.current !== room) return;
           roomRef.current = null;
@@ -161,7 +164,17 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
         });
         setIsConnected(true);
         syncListenerCount(room);
-        await room.localParticipant.setMicrophoneEnabled(true);
+        try {
+          await room.startAudio();
+          setIsAudioBlocked(false);
+        } catch {
+          setIsAudioBlocked(true);
+        }
+        try {
+          await room.localParticipant.setMicrophoneEnabled(true);
+        } catch (micError) {
+          setError(micError instanceof Error ? micError.message : 'Microphone access was not granted.');
+        }
       } catch (reconnectError) {
         roomRef.current?.disconnect();
         roomRef.current = null;
@@ -202,6 +215,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
       room.on(RoomEvent.ParticipantDisconnected, () => syncListenerCount(room));
       room.on(RoomEvent.ActiveSpeakersChanged, () => syncListenerCount(room));
       room.on(RoomEvent.TrackSubscribed, track => handleSubscribedTrack(track));
+      room.on(RoomEvent.AudioPlaybackStatusChanged, enabled => setIsAudioBlocked(!enabled));
       room.on(RoomEvent.Disconnected, () => {
         if (roomRef.current !== room) return;
         roomRef.current = null;
@@ -217,7 +231,17 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
       });
       setIsConnected(true);
       syncListenerCount(room);
-      await room.localParticipant.setMicrophoneEnabled(true);
+      try {
+        await room.startAudio();
+        setIsAudioBlocked(false);
+      } catch {
+        setIsAudioBlocked(true);
+      }
+      try {
+        await room.localParticipant.setMicrophoneEnabled(true);
+      } catch (micError) {
+        setError(micError instanceof Error ? micError.message : 'Microphone access was not granted.');
+      }
 
       // Transition host to Live Audio Room
       setIsLive(true);
@@ -760,6 +784,15 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
             )}
             {error && (
               <p className="rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-xs font-semibold text-red-300">{error}</p>
+            )}
+            {isAudioBlocked && (
+              <button
+                type="button"
+                onClick={() => void roomRef.current?.startAudio().then(() => setIsAudioBlocked(false)).catch(() => setIsAudioBlocked(true))}
+                className="w-full rounded-xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-xs font-black text-amber-200"
+              >
+                Tap to enable room audio
+              </button>
             )}
 
             {/* ── Room tools (chat, speakers, moderation) ── */}
