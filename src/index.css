@@ -20,7 +20,7 @@
 
 /* 🌸 SKY PINK & BLUE COTTON CANDY SUNSET THEME */
 .light-theme {
-  background: linear-gradient(160deg, #7dd3fc 0%, #a5b4fc 35%, #f472b6 70%, #fb7185 100%) fixed !important;
+  background: linear-gradient(160deg, #38bdf8 0%, #818cf8 35%, #ec4899 70%, #f43f5e 100%) fixed !important;
   color: #0f172a !important;
   min-height: 100vh;
 }
