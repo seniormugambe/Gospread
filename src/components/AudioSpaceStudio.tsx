@@ -55,9 +55,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
   const isCurrentUserHost = Boolean(
     currentUser?.isLoggedIn &&
     (!activeAudioSpace ||
-      (activeAudioSpace.hostId
-        ? String(activeAudioSpace.hostId) === String(currentUser.id)
-        : activeAudioSpace.hostName === (currentUser.fullName || currentUser.username)))
+      (activeAudioSpace.hostId && String(activeAudioSpace.hostId) === String(currentUser.id)))
   );
 
   useEffect(() => {

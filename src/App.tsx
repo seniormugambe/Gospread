@@ -1104,9 +1104,8 @@ export default function App() {
     if (action === 'audio_space' && activeAudioSpace) {
       const isCurrentUserHost = Boolean(
         userSession?.isLoggedIn &&
-        (activeAudioSpace.hostId
-          ? String(activeAudioSpace.hostId) === String(userSession.id)
-          : activeAudioSpace.hostName === (userSession.fullName || userSession.username))
+        activeAudioSpace.hostId &&
+        String(activeAudioSpace.hostId) === String(userSession.id)
       );
       if (!isCurrentUserHost) {
         setSelectedCategory('Podcasts');
@@ -2517,9 +2516,8 @@ export default function App() {
                     if (
                       activeAudioSpace &&
                       userSession?.isLoggedIn &&
-                      (activeAudioSpace.hostId
-                        ? String(activeAudioSpace.hostId) === String(userSession.id)
-                        : (activeAudioSpace.hostName === (userSession.fullName || userSession.username)))
+                      activeAudioSpace.hostId &&
+                      String(activeAudioSpace.hostId) === String(userSession.id)
                     ) {
                       handleCreateMenuSelect('audio_space');
                     } else {
@@ -2586,9 +2584,8 @@ export default function App() {
                       // Route host back to their studio; everyone else goes to Podcasts listener
                       if (
                         userSession?.isLoggedIn &&
-                        (space.hostId
-                          ? String(space.hostId) === String(userSession.id)
-                          : (space.hostName === (userSession.fullName || userSession.username)))
+                        space.hostId &&
+                        String(space.hostId) === String(userSession.id)
                       ) {
                         handleCreateMenuSelect('audio_space');
                       } else {
