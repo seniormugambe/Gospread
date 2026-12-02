@@ -47,7 +47,9 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
   const [showQuitConfirm, setShowQuitConfirm] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
-  const recordingStreamRef = useRef<MediaStream | null>(null);
+  const recordingAudioContextRef = useRef<AudioContext | null>(null);
+  const recordingDestinationRef = useRef<MediaStreamAudioDestinationNode | null>(null);
+  const recordingSourcesRef = useRef(new Map<string, MediaStreamAudioSourceNode>());
   const roomRef = useRef<Room | null>(null);
   const roomNameRef = useRef<string | null>(null);
   const audioElementsRef = useRef<HTMLAudioElement[]>([]);
@@ -90,11 +92,42 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
 
   const handleSubscribedTrack = (track: RemoteTrack) => {
     playRemoteAudio(track);
-    if (mediaRecorderRef.current?.state === 'recording') {
-      const mediaTrack = track.mediaStreamTrack;
-      if (mediaTrack && !recordingStreamRef.current?.getTracks().includes(mediaTrack)) {
-        recordingStreamRef.current?.addTrack(mediaTrack);
-      }
+    if (track.kind === Track.Kind.Audio) addRecordingTrack(track.mediaStreamTrack);
+  };
+
+  const addRecordingTrack = (track: MediaStreamTrack) => {
+    const audioContext = recordingAudioContextRef.current;
+    const destination = recordingDestinationRef.current;
+    if (
+      !audioContext ||
+      !destination ||
+      track.kind !== 'audio' ||
+      track.readyState !== 'live' ||
+      recordingSourcesRef.current.has(track.id)
+    ) return;
+
+    const source = audioContext.createMediaStreamSource(new MediaStream([track]));
+    source.connect(destination);
+    recordingSourcesRef.current.set(track.id, source);
+  };
+
+  const removeRecordingTrack = (track: MediaStreamTrack) => {
+    const source = recordingSourcesRef.current.get(track.id);
+    if (!source) return;
+    source.disconnect();
+    recordingSourcesRef.current.delete(track.id);
+  };
+
+  const disposeRecordingAudioGraph = () => {
+    recordingSourcesRef.current.forEach(source => source.disconnect());
+    recordingSourcesRef.current.clear();
+    recordingDestinationRef.current = null;
+    const audioContext = recordingAudioContextRef.current;
+    recordingAudioContextRef.current = null;
+    if (audioContext && audioContext.state !== 'closed') {
+      void audioContext.close().catch(closeError => {
+        console.warn('[Audio Space] Could not close recording audio context:', closeError);
+      });
     }
   };
 
@@ -155,6 +188,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
         room.on(RoomEvent.ParticipantDisconnected, () => syncListenerCount(room));
         room.on(RoomEvent.ActiveSpeakersChanged, () => syncListenerCount(room));
         room.on(RoomEvent.TrackSubscribed, track => handleSubscribedTrack(track));
+        room.on(RoomEvent.TrackUnsubscribed, track => removeRecordingTrack(track.mediaStreamTrack));
         room.on(RoomEvent.AudioPlaybackStatusChanged, enabled => setIsAudioBlocked(!enabled));
         room.on(RoomEvent.Disconnected, () => {
           if (roomRef.current !== room) return;
@@ -226,6 +260,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
       room.on(RoomEvent.ParticipantDisconnected, () => syncListenerCount(room));
       room.on(RoomEvent.ActiveSpeakersChanged, () => syncListenerCount(room));
       room.on(RoomEvent.TrackSubscribed, track => handleSubscribedTrack(track));
+      room.on(RoomEvent.TrackUnsubscribed, track => removeRecordingTrack(track.mediaStreamTrack));
       room.on(RoomEvent.AudioPlaybackStatusChanged, enabled => setIsAudioBlocked(!enabled));
       room.on(RoomEvent.Disconnected, () => {
         if (roomRef.current !== room) return;
@@ -340,22 +375,22 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
     }
   };
 
-  const collectRoomAudioStream = () => {
+  const collectRoomAudioTracks = () => {
     const room = roomRef.current;
-    const stream = new MediaStream();
-    if (!room) return stream;
+    const tracks = new Map<string, MediaStreamTrack>();
+    if (!room) return [];
 
     room.localParticipant.audioTrackPublications.forEach(publication => {
       const track = publication.track?.mediaStreamTrack;
-      if (track) stream.addTrack(track);
+      if (track) tracks.set(track.id, track);
     });
     room.remoteParticipants.forEach(participant => {
       participant.audioTrackPublications.forEach(publication => {
         const track = publication.track?.mediaStreamTrack;
-        if (track) stream.addTrack(track);
+        if (track) tracks.set(track.id, track);
       });
     });
-    return stream;
+    return Array.from(tracks.values());
   };
 
   const saveRecording = async (event: FormEvent<HTMLFormElement>) => {
@@ -414,54 +449,60 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
     recorder.stop();
   };
 
-  const startRecording = () => {
+  const startRecording = async () => {
     setError('');
     setRecordingSaved(false);
     if (typeof MediaRecorder === 'undefined') {
       setError('Recording is not supported by this browser.');
       return;
     }
-    const stream = collectRoomAudioStream();
-    if (stream.getAudioTracks().length === 0) {
+    const tracks = collectRoomAudioTracks();
+    if (tracks.length === 0) {
       setError('No active audio tracks were found to record.');
       return;
     }
-    recordingStreamRef.current = stream;
 
     recordingChunksRef.current = [];
     const mimeType = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4']
       .find(type => MediaRecorder.isTypeSupported(type));
-    let recorder: MediaRecorder;
     try {
-      recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-    } catch (recorderError) {
-      setError(recorderError instanceof Error ? recorderError.message : 'Could not start recording.');
-      return;
-    }
+      const audioContext = new AudioContext();
+      const destination = audioContext.createMediaStreamDestination();
+      recordingAudioContextRef.current = audioContext;
+      recordingDestinationRef.current = destination;
+      await audioContext.resume();
+      tracks.forEach(addRecordingTrack);
 
-    recorder.ondataavailable = event => {
-      if (event.data.size > 0) recordingChunksRef.current.push(event.data);
-    };
-    recorder.onstop = () => {
-      const type = recorder.mimeType || mimeType || 'audio/webm';
-      const blob = new Blob(recordingChunksRef.current, { type });
-      recordingChunksRef.current = [];
-      mediaRecorderRef.current = null;
-      recordingStreamRef.current = null;
-      setIsRecording(false);
-      if (!blob.size) {
-        setError('The recording was empty. Check that the Space had active audio and try again.');
-        return;
-      }
-      setRecordingTitle(`${title.trim() || 'Live Audio Space'} - Recording`);
-      setRecordingDescription(topic.trim() || `Live Audio Space recording hosted by ${ministryName}.`);
-      setRecordingSpeaker(currentUser?.fullName || currentUser?.username || 'Host');
-      setPendingRecording(blob);
-    };
-    recorder.onerror = () => setError('The Audio Space recording stopped unexpectedly. Try recording again.');
-    mediaRecorderRef.current = recorder;
-    recorder.start(1000);
-    setIsRecording(true);
+      const recorder = mimeType
+        ? new MediaRecorder(destination.stream, { mimeType })
+        : new MediaRecorder(destination.stream);
+      recorder.ondataavailable = event => {
+        if (event.data.size > 0) recordingChunksRef.current.push(event.data);
+      };
+      recorder.onstop = () => {
+        const type = recorder.mimeType || mimeType || 'audio/webm';
+        const blob = new Blob(recordingChunksRef.current, { type });
+        recordingChunksRef.current = [];
+        mediaRecorderRef.current = null;
+        disposeRecordingAudioGraph();
+        setIsRecording(false);
+        if (!blob.size) {
+          setError('The recording was empty. Check that the Space had active audio and try again.');
+          return;
+        }
+        setRecordingTitle(`${title.trim() || 'Live Audio Space'} - Recording`);
+        setRecordingDescription(topic.trim() || `Live Audio Space recording hosted by ${ministryName}.`);
+        setRecordingSpeaker(currentUser?.fullName || currentUser?.username || 'Host');
+        setPendingRecording(blob);
+      };
+      recorder.onerror = () => setError('The Audio Space recording stopped unexpectedly. Try recording again.');
+      mediaRecorderRef.current = recorder;
+      recorder.start(1000);
+      setIsRecording(true);
+    } catch (recorderError) {
+      disposeRecordingAudioGraph();
+      setError(recorderError instanceof Error ? recorderError.message : 'Could not start recording.');
+    }
   };
 
   const formatTime = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
@@ -843,7 +884,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
                   {/* Record toggle */}
                   <button
                     type="button"
-                    onClick={isRecording ? stopRecording : startRecording}
+                    onClick={isRecording ? stopRecording : () => void startRecording()}
                     disabled={isSavingRecording || Boolean(pendingRecording)}
                     className={`flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-black transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 ${
                       isRecording

@@ -3,6 +3,7 @@
         "amened",
         "checkin",
         "Gospread",
-        "simplejwt"
+        "simplejwt",
+        "viewsets"
     ]
 }
