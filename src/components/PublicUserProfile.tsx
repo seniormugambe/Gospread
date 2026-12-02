@@ -100,7 +100,10 @@ function ProfileSkeleton() {
       <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5 space-y-4">
         <Skeleton className="h-4 w-32" />
         <div className="grid grid-cols-2 gap-3">
-          {[1, 2, 3, 4].map(i => <Skeleton key={i} className="aspect-video rounded-2xl" />)}
+          <Skeleton className="aspect-video rounded-2xl" />
+          <Skeleton className="aspect-video rounded-2xl" />
+          <Skeleton className="aspect-video rounded-2xl" />
+          <Skeleton className="aspect-video rounded-2xl" />
         </div>
       </div>
     </div>
