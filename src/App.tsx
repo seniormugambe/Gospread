@@ -1101,6 +1101,20 @@ export default function App() {
   const [initialUploadSource, setInitialUploadSource] = useState<'device' | 'url' | 'youtube'>('device');
 
   const handleCreateMenuSelect = (action: StudioAction, importSource: 'device' | 'url' | 'youtube' = 'device') => {
+    if (action === 'audio_space' && activeAudioSpace) {
+      const isCurrentUserHost = Boolean(
+        userSession?.isLoggedIn &&
+        (activeAudioSpace.hostId
+          ? String(activeAudioSpace.hostId) === String(userSession.id)
+          : activeAudioSpace.hostName === (userSession.fullName || userSession.username))
+      );
+      if (!isCurrentUserHost) {
+        setSelectedCategory('Podcasts');
+        setAutoJoinAudioSpace(true);
+        setIsCreateDropdownOpen(false);
+        return;
+      }
+    }
     setInitialStudioAction(action);
     setInitialUploadSource(importSource);
     openProtectedTab('create');

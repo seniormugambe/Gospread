@@ -52,6 +52,13 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
   const roomNameRef = useRef<string | null>(null);
   const audioElementsRef = useRef<HTMLAudioElement[]>([]);
   const attachedAudioTrackSidsRef = useRef(new Set<string>());
+  const isCurrentUserHost = Boolean(
+    currentUser?.isLoggedIn &&
+    (!activeAudioSpace ||
+      (activeAudioSpace.hostId
+        ? String(activeAudioSpace.hostId) === String(currentUser.id)
+        : activeAudioSpace.hostName === (currentUser.fullName || currentUser.username)))
+  );
 
   useEffect(() => {
     if (!pendingRecording) {
@@ -117,6 +124,12 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
 
   useEffect(() => {
     if (!activeAudioSpace) return;
+    if (!isCurrentUserHost) {
+      setIsLive(false);
+      setError('Only the host can manage this Audio Space.');
+      onBack();
+      return;
+    }
     setTitle(activeAudioSpace.title);
     setTopic(activeAudioSpace.topic);
     setElapsedSeconds(Math.max(0, Math.floor((Date.now() - activeAudioSpace.startedAt) / 1000)));
@@ -185,7 +198,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
     })();
 
     return () => { cancelled = true; };
-  }, [activeAudioSpace?.roomName, activeAudioSpace?.startedAt, activeAudioSpace?.title, activeAudioSpace?.topic]);
+  }, [activeAudioSpace?.roomName, activeAudioSpace?.startedAt, activeAudioSpace?.title, activeAudioSpace?.topic, isCurrentUserHost]);
 
   const startSpace = async () => {
     setError('');
@@ -265,6 +278,10 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
   };
 
   const endSpace = async () => {
+    if (!isCurrentUserHost) {
+      setError('Only the host can end this Audio Space.');
+      return;
+    }
     const roomName = roomNameRef.current || activeAudioSpace?.roomName;
     if (!roomName) {
       setError('Could not find the active Audio Space to end.');
@@ -802,7 +819,14 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
 
             {/* ── Room tools (chat, speakers, moderation) ── */}
             {roomRef.current && (
-              <AudioSpaceRoomTools room={roomRef.current} roomName={roomNameRef.current || ''} canManage isHost />
+              isCurrentUserHost && (
+                <AudioSpaceRoomTools
+                  room={roomRef.current}
+                  roomName={roomNameRef.current || ''}
+                  canManage
+                  isHost
+                />
+              )
             )}
 
             {/* ── Host action bar ── */}

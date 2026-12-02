@@ -755,6 +755,25 @@ class AudioSpaceCollaborationTests(APITestCase):
         self.assertFalse(self.space.is_live)
         self.assertIsNotNone(self.space.ended_at)
 
+    @patch("api.views._run_livekit_room_call")
+    def test_cohost_cannot_end_a_space(self, room_call):
+        AudioSpaceParticipant.objects.create(
+            audio_space=self.space,
+            identity=f"user-{self.member.id}",
+            display_name=self.member.username,
+            role=AudioSpaceParticipant.Role.COHOST,
+        )
+        self.client.force_authenticate(user=self.member)
+
+        response = self.client.post(reverse("audio-space-end"), {
+            "room_name": self.space.room_name,
+        }, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        room_call.assert_not_called()
+        self.space.refresh_from_db()
+        self.assertTrue(self.space.is_live)
+
     @override_settings(
         LIVEKIT_URL="wss://livekit.example",
         LIVEKIT_API_KEY="test-key",
