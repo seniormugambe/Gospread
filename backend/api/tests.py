@@ -740,6 +740,21 @@ class AudioSpaceCollaborationTests(APITestCase):
         self.space.refresh_from_db()
         self.assertFalse(self.space.is_live)
 
+    @patch("api.views._run_livekit_room_call", side_effect=RuntimeError("LiveKit unavailable"))
+    def test_livekit_cleanup_failure_still_ends_the_space(self, room_call):
+        self.client.force_authenticate(user=self.host)
+
+        ended = self.client.post(reverse("audio-space-end"), {
+            "room_name": self.space.room_name,
+        }, format="json")
+
+        self.assertEqual(ended.status_code, status.HTTP_200_OK)
+        self.assertTrue(ended.data["ended"])
+        self.assertFalse(ended.data["livekit_closed"])
+        self.space.refresh_from_db()
+        self.assertFalse(self.space.is_live)
+        self.assertIsNotNone(self.space.ended_at)
+
     @override_settings(
         LIVEKIT_URL="wss://livekit.example",
         LIVEKIT_API_KEY="test-key",

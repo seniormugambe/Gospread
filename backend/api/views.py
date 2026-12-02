@@ -1201,19 +1201,21 @@ class AudioSpaceEndView(generics.GenericAPIView):
             return Response({"detail": "This Audio Space is no longer live."}, status=status.HTTP_404_NOT_FOUND)
         if space.host_id != request.user.id:
             return Response({"detail": "Only the host can end this Audio Space."}, status=status.HTTP_403_FORBIDDEN)
+
+        livekit_closed = True
         try:
             _run_livekit_room_call(
                 "delete_room",
                 livekit_api.DeleteRoomRequest(room=room_name),
             )
         except Exception:
-            logger.exception("Could not close LiveKit room %s", room_name)
-            return Response({"detail": "Could not close the live Audio Space."}, status=status.HTTP_502_BAD_GATEWAY)
+            livekit_closed = False
+            logger.exception("Could not close LiveKit room %s after ending the Audio Space", room_name)
 
         space.is_live = False
         space.ended_at = timezone.now()
         space.save(update_fields=("is_live", "ended_at"))
-        return Response({"ended": True})
+        return Response({"ended": True, "livekit_closed": livekit_closed})
 
 
 class AudioSpaceParticipantsView(generics.GenericAPIView):

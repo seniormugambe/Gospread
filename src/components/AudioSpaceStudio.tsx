@@ -278,8 +278,11 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
     try {
       await djangoApi.endAudioSpace(roomName);
     } catch (endError) {
-      setError(endError instanceof Error ? endError.message : 'Could not end the Audio Space.');
-      return;
+      const status = (endError as Error & { status?: number }).status;
+      if (status !== 404) {
+        setError(endError instanceof Error ? endError.message : 'Could not end the Audio Space.');
+        return;
+      }
     }
 
     const room = roomRef.current;
@@ -290,6 +293,8 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
     setIsLive(false);
     setIsConnected(false);
     setListenerCount(0);
+    setElapsedSeconds(0);
+    setShowQuitConfirm(false);
     onSpaceChange?.(null, roomName);
   };
 
