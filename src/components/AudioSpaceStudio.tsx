@@ -857,15 +857,13 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
             )}
 
             {/* ── Room tools (chat, speakers, moderation) ── */}
-            {roomRef.current && (
-              isCurrentUserHost && (
-                <AudioSpaceRoomTools
-                  room={roomRef.current}
-                  roomName={roomNameRef.current || ''}
-                  canManage
-                  isHost
-                />
-              )
+            {roomRef.current && isCurrentUserHost && (
+              <AudioSpaceRoomTools
+                room={roomRef.current}
+                roomName={roomNameRef.current || ''}
+                canManage
+                isHost
+              />
             )}
 
             {/* ── Host action bar ── */}
