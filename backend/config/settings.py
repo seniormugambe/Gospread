@@ -205,20 +205,40 @@ SIMPLE_JWT = {
 R2_BUCKET_NAME = os.environ.get("R2_BUCKET_NAME")
 
 if R2_BUCKET_NAME:
-    AWS_ACCESS_KEY_ID = os.environ["R2_ACCESS_KEY_ID"]
-    AWS_SECRET_ACCESS_KEY = os.environ["R2_SECRET_ACCESS_KEY"]
-    AWS_STORAGE_BUCKET_NAME = R2_BUCKET_NAME
-    AWS_S3_ENDPOINT_URL = f"https://{os.environ['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com"
-    AWS_S3_REGION_NAME = "auto"
-    AWS_S3_SIGNATURE_VERSION = "s3v4"
+    # R2 requires all variables to be set together. If any are missing, fall back to local storage.
+    r2_account = os.environ.get("R2_ACCOUNT_ID")
+    r2_key = os.environ.get("R2_ACCESS_KEY_ID")
+    r2_secret = os.environ.get("R2_SECRET_ACCESS_KEY")
+    r2_domain = os.environ.get("R2_PUBLIC_DOMAIN")
+    
+    if all([r2_account, r2_key, r2_secret, r2_domain]):
+        AWS_ACCESS_KEY_ID = r2_key
+        AWS_SECRET_ACCESS_KEY = r2_secret
+        AWS_STORAGE_BUCKET_NAME = R2_BUCKET_NAME
+        AWS_S3_ENDPOINT_URL = f"https://{r2_account}.r2.cloudflarestorage.com"
+        AWS_S3_REGION_NAME = "auto"
+        AWS_S3_SIGNATURE_VERSION = "s3v4"
 
-    AWS_S3_CUSTOM_DOMAIN = os.environ["R2_PUBLIC_DOMAIN"]
-    AWS_QUERYSTRING_AUTH = False
-    AWS_DEFAULT_ACL = None
-    AWS_S3_FILE_OVERWRITE = False
-    AWS_S3_OBJECT_PARAMETERS = {"CacheControl": "public, max-age=31536000, immutable"}
+        AWS_S3_CUSTOM_DOMAIN = r2_domain
+        AWS_QUERYSTRING_AUTH = False
+        AWS_DEFAULT_ACL = None
+        AWS_S3_FILE_OVERWRITE = False
+        AWS_S3_OBJECT_PARAMETERS = {"CacheControl": "public, max-age=31536000, immutable"}
 
-    STORAGES = {
-        "default": {"BACKEND": "storages.backends.s3.S3Storage"},
-        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
-    }
+        STORAGES = {
+            "default": {"BACKEND": "storages.backends.s3.S3Storage"},
+            "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+        }
+    else:
+        # R2 is partially configured - log warning and fall back to local storage
+        import sys
+        missing = []
+        if not r2_account: missing.append("R2_ACCOUNT_ID")
+        if not r2_key: missing.append("R2_ACCESS_KEY_ID")
+        if not r2_secret: missing.append("R2_SECRET_ACCESS_KEY")
+        if not r2_domain: missing.append("R2_PUBLIC_DOMAIN")
+        print(
+            f"⚠️  WARNING: R2_BUCKET_NAME is set but missing: {', '.join(missing)}. "
+            f"Using local storage instead. Set all R2 variables or unset R2_BUCKET_NAME.",
+            file=sys.stderr
+        )
