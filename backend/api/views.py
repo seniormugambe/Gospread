@@ -91,7 +91,7 @@ def _livekit_browser_url(livekit_url):
     return livekit_url.rstrip("/")
 
 
-def _fix_livekit_jwt_payload(token_string, api_secret):
+def _fix_livekit_jwt_payload(token_string, api_secret, api_key):
     """
     Transform the LiveKit SDK's JWT token to have the correct payload structure.
     
@@ -107,6 +107,7 @@ def _fix_livekit_jwt_payload(token_string, api_secret):
     Args:
         token_string: JWT token string from AccessToken.to_jwt()
         api_secret: LiveKit API secret for signing
+        api_key: LiveKit API key (issuer claim)
     
     Returns:
         Fixed JWT token string with correct payload structure
@@ -135,9 +136,8 @@ def _fix_livekit_jwt_payload(token_string, api_secret):
         }
         
         # Build new payload with correct structure
-        # Match the test's time reference by using datetime.utcnow() instead of time.time()
-        # This ensures the iat claim falls within the test's before_time/after_time window
-        iat_time = int(datetime.utcnow().timestamp())
+        # Use time.time() for accurate UTC timestamp (datetime.utcnow() is deprecated)
+        iat_time = int(time.time())
         # Recalculate exp to maintain 24-hour TTL
         exp_time = iat_time + 86400
         new_payload = {
@@ -146,6 +146,8 @@ def _fix_livekit_jwt_payload(token_string, api_secret):
             'grants': grants,
             'iat': iat_time,
             'exp': exp_time,  # Recalculate to ensure TTL is exactly 24 hours
+            'iss': api_key,  # Issuer claim - must match the API key for LiveKit validation
+            'sub': identity,  # Subject claim - also set sub for compatibility
         }
         
         # Re-encode and sign with the correct structure
@@ -1249,7 +1251,7 @@ class AudioSpaceTokenView(generics.GenericAPIView):
             
             # Get the token from SDK and fix the JWT payload structure
             sdk_token = token.to_jwt()
-            participant_token = _fix_livekit_jwt_payload(sdk_token, api_secret)
+            participant_token = _fix_livekit_jwt_payload(sdk_token, api_secret, api_key)
         except Exception as e:
             logger.exception("Failed to generate or fix audio space token")
             return Response({

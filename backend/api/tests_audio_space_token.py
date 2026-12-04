@@ -15,6 +15,7 @@ Expected outcome on FIXED code: Tests PASS - this confirms the bug is fixed
 import base64
 import json
 import re
+import time
 from datetime import datetime, timedelta
 from unittest.mock import patch
 from uuid import uuid4
@@ -325,7 +326,8 @@ class AudioSpaceTokenJWTStructureTests(APITestCase):
         ):
             with patch('api.views._run_livekit_room_call'):
                 # Record the time before creating token
-                before_time = datetime.utcnow().timestamp()
+                # Use time.time() for consistency with backend implementation
+                before_time = time.time()
                 
                 response = self.client.post(
                     '/api/v1/audio-spaces/token/',
@@ -339,7 +341,7 @@ class AudioSpaceTokenJWTStructureTests(APITestCase):
                     format='json',
                 )
 
-                after_time = datetime.utcnow().timestamp()
+                after_time = time.time()
                 
                 self.assertEqual(response.status_code, status.HTTP_200_OK)
                 token = response.data.get('participant_token')
