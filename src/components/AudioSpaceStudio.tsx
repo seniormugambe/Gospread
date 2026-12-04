@@ -380,16 +380,33 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
     const tracks = new Map<string, MediaStreamTrack>();
     if (!room) return [];
 
+    // Collect local participant's audio tracks
     room.localParticipant.audioTrackPublications.forEach(publication => {
-      const track = publication.track?.mediaStreamTrack;
-      if (track) tracks.set(track.id, track);
+      // For local tracks, check if track exists and has mediaStream
+      if (publication.track?.mediaStreamTrack) {
+        tracks.set(publication.track.mediaStreamTrack.id, publication.track.mediaStreamTrack);
+      }
+      // Fallback: try to get from mediaStream directly if track exists
+      else if (publication.track && publication.track instanceof MediaStreamTrack) {
+        tracks.set(publication.track.id, publication.track as MediaStreamTrack);
+      }
     });
+
+    // Also check localParticipant.tracks (alternative API for local tracks)
+    room.localParticipant.trackPublications.forEach((publication) => {
+      if (publication.kind === 'audio' && publication.track?.mediaStreamTrack) {
+        tracks.set(publication.track.mediaStreamTrack.id, publication.track.mediaStreamTrack);
+      }
+    });
+
+    // Collect remote participants' audio tracks
     room.remoteParticipants.forEach(participant => {
       participant.audioTrackPublications.forEach(publication => {
         const track = publication.track?.mediaStreamTrack;
         if (track) tracks.set(track.id, track);
       });
     });
+
     return Array.from(tracks.values());
   };
 
@@ -456,9 +473,33 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
       setError('Recording is not supported by this browser.');
       return;
     }
+
+    const room = roomRef.current;
+    if (!room || room.state !== 'connected') {
+      setError('Wait for the Audio Space to connect before recording.');
+      return;
+    }
+
     const tracks = collectRoomAudioTracks();
+    
+    // Debug logging
+    console.log('[Recording] Collecting tracks:', {
+      localAudioPubs: room.localParticipant.audioTrackPublications.size,
+      localTrackPubs: room.localParticipant.trackPublications.size,
+      remoteParticipants: room.remoteParticipants.size,
+      collectedTracks: tracks.length,
+      localMicEnabled: room.localParticipant.isMicrophoneEnabled,
+    });
+
     if (tracks.length === 0) {
-      setError('No active audio tracks were found to record.');
+      // Provide more helpful error message
+      if (!room.localParticipant.isMicrophoneEnabled) {
+        setError('Turn on your microphone before recording. Click the mic button in the room tools below.');
+      } else if (room.localParticipant.audioTrackPublications.size === 0) {
+        setError('Microphone is starting up. Wait a moment and try recording again.');
+      } else {
+        setError('No active audio tracks were found to record. Make sure your microphone is working.');
+      }
       return;
     }
 
