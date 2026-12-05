@@ -40,6 +40,8 @@ interface AudioPodcastHubProps {
   onPlayTrack: (track: AudioTrack) => void;
   onAddToQueue: (track: AudioTrack) => void;
   queuedTrackIds: string[];
+  isLoggedIn: boolean;
+  onRequireAuth: () => void;
   onOpenGivingModal: (target: GivingTarget) => void;
   onOpenChannelProfile?: (channelName: string) => void;
   activeAudioSpace?: ActiveAudioSpace | null;
@@ -54,6 +56,8 @@ export default function AudioPodcastHub({
   onPlayTrack,
   onAddToQueue,
   queuedTrackIds,
+  isLoggedIn,
+  onRequireAuth,
   onOpenGivingModal,
   onOpenChannelProfile,
   activeAudioSpace,
@@ -160,6 +164,10 @@ export default function AudioPodcastHub({
   }, [activeAudioSpace?.roomName]);
 
   const joinAudioSpace = async () => {
+    if (!isLoggedIn) {
+      onRequireAuth();
+      return;
+    }
     if (!activeAudioSpace?.roomName || isJoiningAudioSpace) return;
 
     // If already connected to this same room, do nothing

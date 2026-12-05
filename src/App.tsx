@@ -2376,6 +2376,8 @@ export default function App() {
                   onPlayTrack={handlePlayAudioTrack}
                   onAddToQueue={handleAddToAudioQueue}
                   queuedTrackIds={audioQueue.map((t) => t.id)}
+                  isLoggedIn={userSession.isLoggedIn}
+                  onRequireAuth={() => handleOpenAuthPage('signin')}
                   onOpenGivingModal={handleOpenGiving}
                   onOpenChannelProfile={openChannelProfile}
                   activeAudioSpace={activeAudioSpace}
@@ -2985,6 +2987,10 @@ export default function App() {
         onClose={() => setShowAuthModal(false)}
         currentUser={userSession}
         onLoginSuccess={(newSession) => setUserSession(newSession)}
+        onNavigateHome={() => {
+          setShowAuthModal(false);
+          handleNavigateHome();
+        }}
         onLogout={() => {
           djangoApi.logout();
           setUserSession({

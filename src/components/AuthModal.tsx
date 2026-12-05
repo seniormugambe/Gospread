@@ -27,6 +27,7 @@ interface AuthModalProps {
   currentUser: UserSession;
   onLoginSuccess: (user: UserSession) => void;
   onLogout: () => void;
+  onNavigateHome: () => void;
   onOpenFullAuthPage?: (mode?: 'signin' | 'signup') => void;
 }
 
@@ -36,6 +37,7 @@ export default function AuthModal({
   currentUser,
   onLoginSuccess,
   onLogout,
+  onNavigateHome,
   onOpenFullAuthPage
 }: AuthModalProps) {
   if (!isOpen) return null;
@@ -76,6 +78,7 @@ export default function AuthModal({
               onLoginSuccess={onLoginSuccess}
               onLogout={onLogout}
               onClose={onClose}
+              onNavigateHome={onNavigateHome}
               isModal={true}
             />
           </div>

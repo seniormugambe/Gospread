@@ -527,7 +527,7 @@ class DjangoApiClient {
     return this.request<AudioSpaceTokenResponse>('/audio-spaces/token/', {
       method: 'POST',
       body: JSON.stringify({ room_name: roomName, can_publish: canPublish, guest_identity: guestIdentity, ...metadata }),
-    });
+    }, !canPublish);
   }
 
   public async getActiveAudioSpaces(): Promise<ActiveAudioSpaceApi[]> {
@@ -640,11 +640,11 @@ class DjangoApiClient {
   }
 
   // Core HTTP Fetcher connecting directly to DRF backend endpoints
-  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  private async request<T>(endpoint: string, options: RequestInit = {}, anonymous = false): Promise<T> {
     const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
     const url = `${this.baseUrl}${cleanEndpoint}`;
     const endpointPath = cleanEndpoint.split('?')[0];
-    const token = this.getAccessToken();
+    const token = anonymous ? null : this.getAccessToken();
     const csrfToken = this.getCsrfToken();
     const method = options.method?.toUpperCase() || 'GET';
     const isPublicRead = (
