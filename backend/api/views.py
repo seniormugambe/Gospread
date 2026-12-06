@@ -10,7 +10,6 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from urllib.parse import urlsplit
 
 import boto3
-import jwt
 from botocore.exceptions import ClientError
 from django.contrib.auth.forms import PasswordResetForm
 from django.conf import settings
@@ -89,78 +88,6 @@ def _livekit_browser_url(livekit_url):
     if livekit_url.startswith("http://"):
         return "ws://" + livekit_url[len("http://"):].rstrip("/")
     return livekit_url.rstrip("/")
-
-
-def _fix_livekit_jwt_payload(token_string, api_secret, api_key):
-    """
-    Transform the LiveKit SDK's JWT token to have the correct payload structure.
-    
-    The LiveKit Python SDK's to_jwt() produces:
-    - Claim `sub` instead of `identity`
-    - Claim `video` instead of `grants`
-    - camelCase keys instead of snake_case
-    - Missing `iat` claim
-    
-    This function decodes the token, transforms the payload, and re-encodes it
-    with the correct structure expected by the frontend.
-    
-    Args:
-        token_string: JWT token string from AccessToken.to_jwt()
-        api_secret: LiveKit API secret for signing
-        api_key: LiveKit API key (issuer claim)
-    
-    Returns:
-        Fixed JWT token string with correct payload structure
-    """
-    if isinstance(token_string, bytes):
-        token_string = token_string.decode('utf-8')
-    
-    try:
-        # Decode the token without verifying signature (we'll re-sign it anyway)
-        decoded = jwt.decode(token_string, options={"verify_signature": False})
-        
-        # Extract the claims we need
-        identity = decoded.get('sub')  # SDK uses 'sub', we need 'identity'
-        name = decoded.get('name')
-        exp = decoded.get('exp')
-        nbf = decoded.get('nbf')
-        
-        # Extract video grants and transform to snake_case
-        video_grants = decoded.get('video', {})
-        grants = {
-            'room_join': video_grants.get('roomJoin', True),
-            'room': video_grants.get('room'),
-            'can_publish': video_grants.get('canPublish', False),
-            'can_subscribe': video_grants.get('canSubscribe', True),
-            'can_publish_data': video_grants.get('canPublishData', False),
-        }
-        
-        # Build new payload with correct structure
-        # Use time.time() for accurate UTC timestamp (datetime.utcnow() is deprecated)
-        iat_time = int(time.time())
-        # Recalculate exp to maintain 24-hour TTL
-        exp_time = iat_time + 86400
-        new_payload = {
-            'identity': identity,
-            'name': name,
-            'grants': grants,
-            'iat': iat_time,
-            'exp': exp_time,  # Recalculate to ensure TTL is exactly 24 hours
-            'iss': api_key,  # Issuer claim - must match the API key for LiveKit validation
-            'sub': identity,  # Subject claim - also set sub for compatibility
-        }
-        
-        # Re-encode and sign with the correct structure
-        fixed_token = jwt.encode(new_payload, api_secret, algorithm='HS256')
-        
-        # jwt.encode returns string in newer versions, bytes in older
-        if isinstance(fixed_token, bytes):
-            fixed_token = fixed_token.decode('utf-8')
-        
-        return fixed_token
-    except Exception as e:
-        logger.exception("Failed to fix LiveKit JWT token: %s", str(e))
-        raise
 
 
 def _storage_error_reason(error):
@@ -1249,11 +1176,9 @@ class AudioSpaceTokenView(generics.GenericAPIView):
                 can_publish_sources=publish_sources,
             ))
             
-            # Get the token from SDK and fix the JWT payload structure
-            sdk_token = token.to_jwt()
-            participant_token = _fix_livekit_jwt_payload(sdk_token, api_secret, api_key)
-        except Exception as e:
-            logger.exception("Failed to generate or fix audio space token")
+            participant_token = token.to_jwt()
+        except Exception:
+            logger.exception("Failed to generate audio space token")
             return Response({
                 "detail": "Could not generate access token for Audio Space.",
                 "code": "token_generation_failed",

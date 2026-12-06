@@ -20,6 +20,7 @@ from datetime import datetime, timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
+import jwt
 from django.contrib.auth.models import AnonymousUser
 from django.test import override_settings
 from rest_framework import status
@@ -75,6 +76,16 @@ class AudioSpaceTokenJWTStructureTests(APITestCase):
             return header, payload, signature
         except (ValueError, TypeError, json.JSONDecodeError):
             return None, None, None
+
+    def _get_grants_from_payload(self, payload):
+        video = payload.get('video', {}) if payload else {}
+        return {
+            'room_join': video.get('roomJoin'),
+            'room': video.get('room'),
+            'can_publish': video.get('canPublish'),
+            'can_subscribe': video.get('canSubscribe'),
+            'can_publish_data': video.get('canPublishData'),
+        }
 
     def test_host_token_valid_jwt_format(self):
         """
@@ -151,7 +162,7 @@ class AudioSpaceTokenJWTStructureTests(APITestCase):
     def test_host_token_has_required_claims(self):
         """
         Test Case 1: Host creates space with can_publish=true
-        Verify token contains required claims: identity, name, grants, iat, exp
+        Verify token contains the standard LiveKit claims and a valid signature.
         
         Requirement 1.2: Token contains all required claims
         """
@@ -179,14 +190,20 @@ class AudioSpaceTokenJWTStructureTests(APITestCase):
                 header, payload, signature = self._decode_jwt_safe(token)
                 self.assertIsNotNone(payload, f"Cannot decode token payload: {token}")
                 
-                # Verify required claims are present
-                required_claims = ['identity', 'name', 'grants', 'iat', 'exp']
+                required_claims = ['sub', 'name', 'video', 'iat', 'exp', 'iss']
                 for claim in required_claims:
                     self.assertIn(
                         claim,
                         payload,
                         f"Required claim '{claim}' missing from token"
                     )
+                verified_payload = jwt.decode(
+                    token,
+                    "test-api-secret",
+                    algorithms=["HS256"],
+                    issuer="test-api-key",
+                )
+                self.assertEqual(verified_payload['sub'], f"user-{self.host_user.id}")
 
     def test_host_token_grants_structure(self):
         """
@@ -219,8 +236,7 @@ class AudioSpaceTokenJWTStructureTests(APITestCase):
                 header, payload, signature = self._decode_jwt_safe(token)
                 self.assertIsNotNone(payload, f"Cannot decode token: {token}")
                 
-                grants = payload.get('grants', {})
-                self.assertIsNotNone(grants, "grants claim is missing")
+                grants = self._get_grants_from_payload(payload)
                 self.assertTrue(grants.get('can_publish'), "VideoGrants.can_publish should be true for host")
                 self.assertTrue(grants.get('room_join'), "VideoGrants.room_join should be true")
                 self.assertTrue(grants.get('can_subscribe'), "VideoGrants.can_subscribe should be true")
@@ -263,7 +279,7 @@ class AudioSpaceTokenJWTStructureTests(APITestCase):
             header, payload, signature = self._decode_jwt_safe(token)
             self.assertIsNotNone(payload, f"Cannot decode token: {token}")
             self.assertEqual(
-                payload.get('identity'),
+                payload.get('sub'),
                 guest_identity,
                 f"Token identity does not match guest_identity"
             )
@@ -306,7 +322,7 @@ class AudioSpaceTokenJWTStructureTests(APITestCase):
             header, payload, signature = self._decode_jwt_safe(token)
             self.assertIsNotNone(payload, f"Cannot decode token: {token}")
             
-            grants = payload.get('grants', {})
+            grants = self._get_grants_from_payload(payload)
             self.assertFalse(
                 grants.get('can_publish', False),
                 "VideoGrants.can_publish should be false for listeners"

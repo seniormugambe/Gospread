@@ -144,11 +144,17 @@ class AudioSpaceTokenPreservationTests(APITestCase):
             return None
     
     def _get_grants_from_payload(self, payload):
-        """Extract grants from JWT payload. Grants are under 'grants' key in fixed livekit tokens."""
+        """Normalize standard LiveKit video grants for readable assertions."""
         if not payload:
             return {}
-        # Fixed tokens store grants under the 'grants' key with snake_case keys
-        return payload.get('grants', {})
+        video = payload.get('video', {})
+        return {
+            'room_join': video.get('roomJoin'),
+            'room': video.get('room'),
+            'can_publish': video.get('canPublish'),
+            'can_subscribe': video.get('canSubscribe'),
+            'can_publish_data': video.get('canPublishData'),
+        }
 
     # Property 1: AudioSpace Record Creation
     def test_property_audio_space_created_with_correct_metadata_room_001(self):

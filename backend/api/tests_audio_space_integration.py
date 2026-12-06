@@ -94,10 +94,17 @@ class AudioSpaceIntegrationTests(APITestCase):
             return None
 
     def _get_grants_from_payload(self, payload):
-        """Extract grants from JWT payload."""
+        """Normalize standard LiveKit video grants for readable assertions."""
         if not payload:
             return {}
-        return payload.get('grants', {})
+        video = payload.get('video', {})
+        return {
+            'room_join': video.get('roomJoin'),
+            'room': video.get('room'),
+            'can_publish': video.get('canPublish'),
+            'can_subscribe': video.get('canSubscribe'),
+            'can_publish_data': video.get('canPublishData'),
+        }
 
     def test_integration_01_host_creates_space_gets_valid_token(self):
         """
@@ -172,8 +179,8 @@ class AudioSpaceIntegrationTests(APITestCase):
         self.assertIsNotNone(payload, "Token should be decodable JWT")
 
         # Verify token claims
-        self.assertEqual(payload['identity'], f"user-{self.host_user.id}")
-        self.assertIn('grants', payload)
+        self.assertEqual(payload['sub'], f"user-{self.host_user.id}")
+        self.assertIn('video', payload)
         
         # Verify publishing grants for host
         grants = self._get_grants_from_payload(payload)
@@ -261,7 +268,7 @@ class AudioSpaceIntegrationTests(APITestCase):
         self.assertIsNotNone(payload, "Guest token should be decodable JWT")
 
         # Verify guest token claims
-        self.assertEqual(payload['identity'], guest_identity)
+        self.assertEqual(payload['sub'], guest_identity)
         
         # Verify no publishing grants for guest
         grants = self._get_grants_from_payload(payload)
@@ -355,7 +362,7 @@ class AudioSpaceIntegrationTests(APITestCase):
             self.assertIsNotNone(payload, f"Guest {i+1} token should be decodable")
 
             # Verify unique identity
-            self.assertEqual(payload['identity'], guest_data['identity'])
+            self.assertEqual(payload['sub'], guest_data['identity'])
 
             # Verify room matches
             grants = self._get_grants_from_payload(payload)
