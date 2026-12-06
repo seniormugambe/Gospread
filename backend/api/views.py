@@ -1089,7 +1089,8 @@ class DiscoveryFairnessReportView(generics.GenericAPIView):
 
 
 class AudioSpaceTokenView(generics.GenericAPIView):
-    permission_classes = [permissions.AllowAny]  # Hosts need auth (checked below); listeners can join as guest
+    # Every participant (host, speaker or listener) must be signed in. Guest tokens are no longer issued.
+    permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
         room_name = str(request.data.get("room_name", "")).strip()
@@ -1099,23 +1100,14 @@ class AudioSpaceTokenView(generics.GenericAPIView):
         requested_publish = request.data.get("can_publish", False)
         if not isinstance(requested_publish, bool):
             return Response({"can_publish": ["Must be a boolean."]}, status=status.HTTP_400_BAD_REQUEST)
-        if requested_publish and not request.user.is_authenticated:
-            return Response({"detail": "Sign in to start an Audio Space."}, status=status.HTTP_401_UNAUTHORIZED)
 
         space = AudioSpace.objects.filter(room_name=room_name, is_live=True).first()
         if not space and not requested_publish:
             return Response({"detail": "This Audio Space is no longer live."}, status=status.HTTP_404_NOT_FOUND)
 
-        identity = f"user-{request.user.id}" if request.user.is_authenticated else ""
-        if not identity:
-            import uuid
-            requested_identity = str(request.data.get("guest_identity", "")).strip()
-            if re.fullmatch(r"guest-[A-Za-z0-9_-]{8,64}", requested_identity):
-                identity = requested_identity
-            else:
-                identity = f"guest-{uuid.uuid4().hex[:8]}"
+        identity = f"user-{request.user.id}"
         role = AudioSpaceParticipant.objects.filter(audio_space=space, identity=identity).values_list("role", flat=True).first() if space else None
-        is_host = not space or (request.user.is_authenticated and space.host_id == request.user.id)
+        is_host = not space or space.host_id == request.user.id
         can_publish = is_host or role in (AudioSpaceParticipant.Role.SPEAKER, AudioSpaceParticipant.Role.COHOST)
         if requested_publish and not can_publish:
             return Response({"detail": "You are not authorized to speak in this Audio Space."}, status=status.HTTP_403_FORBIDDEN)
@@ -1153,7 +1145,7 @@ class AudioSpaceTokenView(generics.GenericAPIView):
                     status=status.HTTP_502_BAD_GATEWAY,
                 )
 
-        display_name = (request.user.get_full_name() or request.user.username) if request.user.is_authenticated else "Listener"
+        display_name = request.user.get_full_name() or request.user.username
 
         publish_sources = []
         if can_publish:
@@ -1163,7 +1155,7 @@ class AudioSpaceTokenView(generics.GenericAPIView):
                 livekit_models.TrackSource.SCREEN_SHARE,
                 livekit_models.TrackSource.SCREEN_SHARE_AUDIO,
             ]
-        
+
         try:
             token = livekit_api.AccessToken(api_key, api_secret).with_identity(identity).with_name(
                 display_name
@@ -1175,7 +1167,7 @@ class AudioSpaceTokenView(generics.GenericAPIView):
                 can_subscribe=True,
                 can_publish_sources=publish_sources,
             ))
-            
+
             participant_token = token.to_jwt()
         except Exception:
             logger.exception("Failed to generate audio space token")
@@ -1183,7 +1175,7 @@ class AudioSpaceTokenView(generics.GenericAPIView):
                 "detail": "Could not generate access token for Audio Space.",
                 "code": "token_generation_failed",
             }, status=status.HTTP_502_BAD_GATEWAY)
-        
+
         return Response({
             "server_url": _livekit_browser_url(livekit_url),
             "participant_token": participant_token,

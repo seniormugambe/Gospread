@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Church, Mic2, Tv } from 'lucide-react';
 import SimpleAuthCard from './SimpleAuthCard';
@@ -26,12 +26,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   onNavigateProfile,
   onAwardXp
 }) => {
-  const [needsOnboarding, setNeedsOnboarding] = useState(false);
   // Sign-up runs questions first, then account creation; answers are saved once the account exists.
   const [stage, setStage] = useState<'questions' | 'account'>(initialMode === 'signup' ? 'questions' : 'account');
   const [signupIntent, setSignupIntent] = useState(initialMode === 'signup');
   const [collected, setCollected] = useState<{ track: OnboardingTrack; answers: OnboardingAnswers } | null>(null);
-  const [signupTrack, setSignupTrack] = useState<OnboardingTrack | undefined>();
   const [emailVerificationLink] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const uid = params.get('email_verify_uid');
@@ -40,8 +38,6 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   });
   const [emailVerificationState, setEmailVerificationState] = useState<'ready' | 'loading' | 'verified' | 'error'>('ready');
   const [emailVerificationMessage, setEmailVerificationMessage] = useState('');
-  // The auth card navigates home itself after login; hold that back until the onboarding check finishes.
-  const holdNavigation = useRef(false);
   const clearEmailVerificationParams = () => {
     const url = new URL(window.location.href);
     url.searchParams.delete('email_verify_uid');
@@ -49,42 +45,22 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     window.history.replaceState({}, '', url);
   };
   const goHome = () => {
-    holdNavigation.current = false;
     if (emailVerificationLink) clearEmailVerificationParams();
     onNavigateHome?.();
   };
 
-  const handleSuccess = async (user: UserSession) => {
+  const handleSuccess = (user: UserSession) => {
     if (onAwardXp) {
       onAwardXp(25, 'Sanctuary Login');
     }
-    holdNavigation.current = true;
     onLoginSuccess(user);
     if (collected) {
-      try {
-        await djangoApi.submitOnboarding(collected.track, collected.answers);
-        setCollected(null);
-      } catch {
-        // Account exists; fall back to the in-page onboarding below so answers can be corrected.
-        setSignupTrack(collected.track);
-        setNeedsOnboarding(true);
-        return;
-      }
-      goHome();
-      return;
+      const { track, answers } = collected;
+      setCollected(null);
+      void djangoApi.submitOnboarding(track, answers).catch((error: unknown) => {
+        console.error('Unable to save onboarding answers after account creation.', error);
+      });
     }
-    try {
-      const me = await djangoApi.getMe();
-      const trackMap: Record<string, OnboardingTrack> = { pastor: 'ministry', artiste: 'artiste', creator: 'creator' };
-      if (me.onboarding_completed === false && me.role && trackMap[me.role]) {
-        setSignupTrack(trackMap[me.role]);
-        setNeedsOnboarding(true);
-        return;
-      }
-    } catch {
-      // Fall through to home; onboarding is offered again on the next login.
-    }
-    goHome();
   };
 
   const confirmEmail = async () => {
@@ -185,20 +161,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 Return to Gospread
               </button>
             </section>
-          ) : !needsOnboarding && stage === 'questions' ? (
+          ) : stage === 'questions' ? (
             <OnboardingFlow
               onSkip={() => { setSignupIntent(true); setStage('account'); }}
               onComplete={() => undefined}
               onCollect={(track, answers) => { setCollected({ track, answers }); setSignupIntent(true); setStage('account'); }}
-            />
-          ) : needsOnboarding ? (
-            <OnboardingFlow
-              initialTrack={signupTrack}
-              onSkip={goHome}
-              onComplete={(user) => {
-                if (user?.role) onLoginSuccess({ ...currentUser, role: user.role });
-                goHome();
-              }}
             />
           ) : (
             <SimpleAuthCard
@@ -209,7 +176,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               currentUser={currentUser}
               onLoginSuccess={handleSuccess}
               onLogout={onLogout}
-              onNavigateHome={() => { if (!holdNavigation.current) onNavigateHome?.(); }}
+              onNavigateHome={goHome}
               isModal={false}
             />
           )}
