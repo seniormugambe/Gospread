@@ -20,11 +20,12 @@ interface AudioSpaceStudioProps {
   currentUser?: UserSession;
   ministryName: string;
   activeAudioSpace?: ActiveAudioSpace | null;
+  isVisible?: boolean;
   onBack: () => void;
   onSpaceChange?: (space: ActiveAudioSpace | null, endedRoomName?: string) => void;
 }
 
-export default function AudioSpaceStudio({ currentUser, ministryName, activeAudioSpace, onBack, onSpaceChange }: AudioSpaceStudioProps) {
+export default function AudioSpaceStudio({ currentUser, ministryName, activeAudioSpace, isVisible = true, onBack, onSpaceChange }: AudioSpaceStudioProps) {
   const [title, setTitle] = useState('');
   const [topic, setTopic] = useState('');
   const [isLive, setIsLive] = useState(false);
@@ -167,7 +168,12 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
     setElapsedSeconds(Math.max(0, Math.floor((Date.now() - activeAudioSpace.startedAt) / 1000)));
     setIsLive(true);
     roomNameRef.current = activeAudioSpace.roomName;
-    if (roomRef.current?.state === 'connected' && roomRef.current.name === activeAudioSpace.roomName) return;
+    if (roomRef.current?.state === 'connected' && roomRef.current.name === activeAudioSpace.roomName) {
+      setIsConnected(true);
+      setIsReconnecting(false);
+      syncListenerCount(roomRef.current);
+      return;
+    }
     if (roomRef.current && roomRef.current.name !== activeAudioSpace.roomName) {
       const previousRoom = roomRef.current;
       roomRef.current = null;
@@ -698,7 +704,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
         </div>
       )}
 
-      <div className="space-y-5">
+      <div className={isVisible ? 'space-y-5' : 'hidden'}>
         {/* ── Top bar ── */}
         <div className="flex items-center justify-between border-b border-white/[0.07] pb-3 gap-3">
           <button

@@ -84,7 +84,7 @@ import PictureInPictureWindow from './components/PictureInPictureWindow';
 import LiveViewerTrendSparkline from './components/LiveViewerTrendSparkline';
 import AudioPodcastPlayer from './components/AudioPodcastPlayer';
 import AudioPodcastHub from './components/AudioPodcastHub';
-import { ActiveAudioSpace } from './components/AudioSpaceStudio';
+import AudioSpaceStudio, { ActiveAudioSpace } from './components/AudioSpaceStudio';
 import KingdomHomeFeed from './components/KingdomHomeFeed';
 import StreamingVideoCard from './components/StreamingVideoCard';
 import { SearchEngineOverlay } from './components/SearchEngineOverlay';
@@ -305,7 +305,8 @@ export default function App() {
   const handleAudioSpaceChange = (space: ActiveAudioSpace | null, endedRoomName?: string) => {
     const previousRoomName = endedRoomName || activeAudioSpace?.roomName;
     setActiveAudioSpace(space);
-    // Keep host in AudioSpaceStudio so they can manage their live room, mute/unmute, and invite listeners
+    if (!space) setInitialStudioAction('choose');
+    // Keep the host room mounted while the app navigates between pages.
     try {
       if (space) {
         localStorage.setItem('gospread_active_audio_space', JSON.stringify(space));
@@ -1267,6 +1268,13 @@ export default function App() {
     return matchesCategory && matchesSearch;
   });
 
+  const isActiveAudioSpaceHost = Boolean(
+    userSession.isLoggedIn &&
+    activeAudioSpace?.hostId &&
+    String(activeAudioSpace.hostId) === String(userSession.id)
+  );
+  const isAudioSpaceStudioVisible = activeTab === 'create' && initialStudioAction === 'audio_space';
+
   return (
     <div className={`min-h-screen font-sans selection:bg-pink-500 selection:text-white flex flex-col pb-20 transition-all duration-500 relative overflow-x-clip ${theme === 'light' ? 'light-theme text-[#0f172a]' : 'bg-[#0f0f0f] text-slate-100'}`}>
       
@@ -2058,8 +2066,6 @@ export default function App() {
                 onLivePlaybackUpdated={handleLivePlaybackUpdated}
                 onRequireAuth={() => handleOpenAuthPage('signin')}
                 onCancel={handleNavigateHome}
-                activeAudioSpace={activeAudioSpace}
-                onAudioSpaceChange={handleAudioSpaceChange}
                 theme={theme}
               />
             </div>
@@ -2381,6 +2387,8 @@ export default function App() {
                   onOpenGivingModal={handleOpenGiving}
                   onOpenChannelProfile={openChannelProfile}
                   activeAudioSpace={activeAudioSpace}
+                  isCurrentUserHost={isActiveAudioSpaceHost}
+                  onManageAudioSpace={() => handleCreateMenuSelect('audio_space')}
                   autoJoinAudioSpace={autoJoinAudioSpace}
                   onAutoJoinHandled={() => setAutoJoinAudioSpace(false)}
                   onJoinAudioSpace={() => {
@@ -2737,7 +2745,22 @@ export default function App() {
 
             </div>
           )}
-
+          {(isActiveAudioSpaceHost || isAudioSpaceStudioVisible) && (
+            <div className={isAudioSpaceStudioVisible
+              ? `creator-studio-portal max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-6 ${theme === 'light' ? 'text-slate-900' : 'text-white'}`
+              : 'contents'}>
+              <AudioSpaceStudio
+                currentUser={userSession}
+                ministryName={userSession.creatorType === 'creator'
+                  ? userSession.username || userSession.fullName || 'Your Ministry'
+                  : userSession.ministryName || userSession.churchName || 'Your Ministry'}
+                activeAudioSpace={activeAudioSpace}
+                isVisible={isAudioSpaceStudioVisible}
+                onBack={() => setInitialStudioAction('choose')}
+                onSpaceChange={handleAudioSpaceChange}
+              />
+            </div>
+          )}
         </main>
       </div>
 

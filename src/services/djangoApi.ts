@@ -527,7 +527,7 @@ class DjangoApiClient {
     return this.request<AudioSpaceTokenResponse>('/audio-spaces/token/', {
       method: 'POST',
       body: JSON.stringify({ room_name: roomName, can_publish: canPublish, guest_identity: guestIdentity, ...metadata }),
-    }, !canPublish);
+    });
   }
 
   public async getActiveAudioSpaces(): Promise<ActiveAudioSpaceApi[]> {

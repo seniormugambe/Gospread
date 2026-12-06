@@ -97,7 +97,6 @@ import LiveBroadcastRoom from './LiveBroadcastRoom';
 import LiveControlRoom from './LiveControlRoom';
 import LiveRecordingVODModal, { RecordedStreamData } from './LiveRecordingVODModal';
 import KingdomStudioSections from './KingdomStudioSections';
-import AudioSpaceStudio, { ActiveAudioSpace } from './AudioSpaceStudio';
 import { extractVideoFrames } from '../utils/extractVideoFrames';
 import { renderGospelThumbnailDataUrl } from '../utils/gospelThumbnailCanvas';
 import { isAudioFile, isVideoFile } from '../utils/mediaFiles';
@@ -236,8 +235,6 @@ export interface CreatePageProps {
   onLivePlaybackUpdated?: (streamId: string, playbackUrl: string) => void;
   onRequireAuth?: () => void;
   onCancel: () => void;
-  activeAudioSpace?: ActiveAudioSpace | null;
-  onAudioSpaceChange?: (space: ActiveAudioSpace | null) => void;
   theme?: 'light' | 'dark';
 }
 
@@ -342,8 +339,6 @@ export default function CreatePage({
   onLivePlaybackUpdated,
   onRequireAuth,
   onCancel,
-  activeAudioSpace,
-  onAudioSpaceChange,
   theme = 'dark'
 }: CreatePageProps) {
   const isLight = theme === 'light';
@@ -1711,11 +1706,7 @@ export default function CreatePage({
   }
 
   if (studioAction === 'audio_space') {
-    return (
-      <div className={`creator-studio-portal max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-6 ${theme === 'light' ? 'text-slate-900' : 'text-white'}`}>
-        <AudioSpaceStudio currentUser={currentUser} ministryName={ministryName} activeAudioSpace={activeAudioSpace} onBack={() => setStudioAction('choose')} onSpaceChange={onAudioSpaceChange} />
-      </div>
-    );
+    return null;
   }
 
   return (

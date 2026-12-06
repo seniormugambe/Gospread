@@ -45,6 +45,8 @@ interface AudioPodcastHubProps {
   onOpenGivingModal: (target: GivingTarget) => void;
   onOpenChannelProfile?: (channelName: string) => void;
   activeAudioSpace?: ActiveAudioSpace | null;
+  isCurrentUserHost?: boolean;
+  onManageAudioSpace?: () => void;
   onJoinAudioSpace?: () => void;
   autoJoinAudioSpace?: boolean;
   onAutoJoinHandled?: () => void;
@@ -61,6 +63,8 @@ export default function AudioPodcastHub({
   onOpenGivingModal,
   onOpenChannelProfile,
   activeAudioSpace,
+  isCurrentUserHost = false,
+  onManageAudioSpace,
   onJoinAudioSpace,
   autoJoinAudioSpace = false,
   onAutoJoinHandled,
@@ -97,11 +101,11 @@ export default function AudioPodcastHub({
   useEffect(() => {
     if (autoJoinAudioSpace && activeAudioSpace?.roomName) {
       onAutoJoinHandled?.();
-      setShowJoinModal(true);
+      if (!isCurrentUserHost) setShowJoinModal(true);
     }
     // joinAudioSpace is stable (defined below) — intentionally omitting it
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoJoinAudioSpace, activeAudioSpace?.roomName]);
+  }, [autoJoinAudioSpace, activeAudioSpace?.roomName, isCurrentUserHost]);
 
   const [isConnectedToSpace, setIsConnectedToSpace] = useState(false);
   const [isAudioBlocked, setIsAudioBlocked] = useState(false);
@@ -158,14 +162,22 @@ export default function AudioPodcastHub({
       setShowJoinModal(false);
       return;
     }
+    if (isCurrentUserHost) {
+      leaveAudioSpace();
+      return;
+    }
 
     if (listenerRoomRef.current && listenerRoomRef.current.name !== activeAudioSpace.roomName) {
       leaveAudioSpace();
     }
     if (!isConnectedToSpace) setShowJoinModal(true);
-  }, [activeAudioSpace?.roomName]);
+  }, [activeAudioSpace?.roomName, isCurrentUserHost]);
 
   const joinAudioSpace = async () => {
+    if (isCurrentUserHost) {
+      onManageAudioSpace?.();
+      return;
+    }
     if (!isLoggedIn) {
       onRequireAuth();
       return;
@@ -553,11 +565,11 @@ export default function AudioPodcastHub({
 
               <button
                 type="button"
-                onClick={() => setShowJoinModal(true)}
+                onClick={isCurrentUserHost ? onManageAudioSpace : () => setShowJoinModal(true)}
                 disabled={isJoiningAudioSpace}
                 className="shrink-0 rounded-full bg-fuchsia-500 hover:bg-fuchsia-400 px-5 py-2.5 text-xs font-black text-white transition cursor-pointer shadow-lg shadow-fuchsia-500/20"
               >
-                {isJoiningAudioSpace ? 'Connecting...' : 'Join Live Room'}
+                {isJoiningAudioSpace ? 'Connecting...' : isCurrentUserHost ? 'Manage in Creator Studio' : 'Join Live Room'}
               </button>
             </div>
           </div>
