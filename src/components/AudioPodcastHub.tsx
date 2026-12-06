@@ -105,6 +105,7 @@ export default function AudioPodcastHub({
 
   const [isConnectedToSpace, setIsConnectedToSpace] = useState(false);
   const [isAudioBlocked, setIsAudioBlocked] = useState(false);
+  const [isReconnecting, setIsReconnecting] = useState(false);
 
   const syncParticipantCount = (room: Room) => {
     setParticipantCount(room.remoteParticipants.size + 1);
@@ -131,6 +132,7 @@ export default function AudioPodcastHub({
     setLocalRole('listener');
     setShowJoinModal(false);
     setIsAudioBlocked(false);
+    setIsReconnecting(false);
   };
 
   const shareAudioSpace = async () => {
@@ -202,6 +204,12 @@ export default function AudioPodcastHub({
       room.on(RoomEvent.ParticipantConnected, () => syncParticipantCount(room));
       room.on(RoomEvent.ParticipantDisconnected, () => syncParticipantCount(room));
       room.on(RoomEvent.ActiveSpeakersChanged, () => syncParticipantCount(room));
+      room.on(RoomEvent.Reconnecting, () => setIsReconnecting(true));
+      room.on(RoomEvent.Reconnected, () => {
+        setIsReconnecting(false);
+        setAudioSpaceError('');
+        syncParticipantCount(room);
+      });
 
       room.on(RoomEvent.Disconnected, () => {
         if (listenerRoomRef.current === room) {
@@ -209,10 +217,12 @@ export default function AudioPodcastHub({
           audioElementsRef.current.forEach(el => el.remove());
           audioElementsRef.current = [];
           attachedTrackSidsRef.current.clear();
+          setIsReconnecting(false);
           setIsConnectedToSpace(false);
           setParticipantCount(0);
           setRemoteParticipants([]);
           setLocalRole('listener');
+          setAudioSpaceError('The live connection was lost. Tap Join Live Room to reconnect.');
         }
       });
 
@@ -454,6 +464,11 @@ export default function AudioPodcastHub({
             </div>
 
             <div className="flex flex-col items-center justify-center py-6 space-y-4">
+              {isReconnecting && (
+                <p role="status" className="rounded-full border border-amber-400/40 bg-amber-500/10 px-4 py-2 text-xs font-black text-amber-200">
+                  Reconnecting to the live room...
+                </p>
+              )}
               <div className="relative">
                 <span className="absolute -inset-3 rounded-full bg-fuchsia-500/20 animate-pulse" />
                 <span className="absolute -inset-6 rounded-full bg-fuchsia-500/10 animate-ping" />
@@ -596,6 +611,11 @@ export default function AudioPodcastHub({
 
             {/* Stage Grid: Host & Active Speaker */}
             <div className="flex flex-col items-center justify-center py-6 space-y-4">
+              {isReconnecting && (
+                <p role="status" className="rounded-full border border-amber-400/40 bg-amber-500/10 px-4 py-2 text-xs font-black text-amber-200">
+                  Reconnecting to the live room...
+                </p>
+              )}
               <div className="relative">
                 <span className="absolute -inset-3 rounded-full bg-fuchsia-500/20 animate-pulse" />
                 <span className="absolute -inset-6 rounded-full bg-fuchsia-500/10 animate-ping" />

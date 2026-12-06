@@ -29,6 +29,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
   const [topic, setTopic] = useState('');
   const [isLive, setIsLive] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
+  const [isReconnecting, setIsReconnecting] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [listenerCount, setListenerCount] = useState(0);
   const [speakingParticipants, setSpeakingParticipants] = useState<Set<string>>(new Set());
@@ -182,6 +183,17 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
         roomRef.current = room;
         room.on(RoomEvent.Connected, () => {
           setIsConnected(true);
+          setIsReconnecting(false);
+          syncListenerCount(room);
+        });
+        room.on(RoomEvent.Reconnecting, () => {
+          setIsConnected(false);
+          setIsReconnecting(true);
+        });
+        room.on(RoomEvent.Reconnected, () => {
+          setIsConnected(true);
+          setIsReconnecting(false);
+          setError('');
           syncListenerCount(room);
         });
         room.on(RoomEvent.ParticipantConnected, () => syncListenerCount(room));
@@ -194,7 +206,9 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
           if (roomRef.current !== room) return;
           roomRef.current = null;
           setIsConnected(false);
+          setIsReconnecting(false);
           setListenerCount(0);
+          setError('The live connection was lost. Rejoin from the Audio Space when it is available.');
           clearRemoteAudio();
         });
         await room.connect(tokenData.server_url, tokenData.participant_token);
@@ -254,6 +268,17 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
       roomRef.current = room;
       room.on(RoomEvent.Connected, () => {
         setIsConnected(true);
+        setIsReconnecting(false);
+        syncListenerCount(room);
+      });
+      room.on(RoomEvent.Reconnecting, () => {
+        setIsConnected(false);
+        setIsReconnecting(true);
+      });
+      room.on(RoomEvent.Reconnected, () => {
+        setIsConnected(true);
+        setIsReconnecting(false);
+        setError('');
         syncListenerCount(room);
       });
       room.on(RoomEvent.ParticipantConnected, () => syncListenerCount(room));
@@ -266,7 +291,9 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
         if (roomRef.current !== room) return;
         roomRef.current = null;
         setIsConnected(false);
+        setIsReconnecting(false);
         setListenerCount(0);
+        setError('The live connection was lost. Start or rejoin the Audio Space when it is available.');
         clearRemoteAudio();
       });
       await room.connect(tokenData.server_url, tokenData.participant_token);
@@ -879,6 +906,11 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
             </div>
 
             {/* ── Status banners ── */}
+            {isReconnecting && (
+              <p role="status" className="rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-center text-xs font-semibold text-amber-300">
+                Reconnecting to the live room. Audio and participant updates may pause briefly.
+              </p>
+            )}
             {recordingSaved && (
               <p className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-center text-xs font-semibold text-emerald-300">
                 Recording saved as a private draft. Review and publish it from Creator Studio.
