@@ -86,6 +86,7 @@ export default function AudioPodcastHub({
   const listenerRoomRef = React.useRef<Room | null>(null);
   const audioElementsRef = React.useRef<HTMLAudioElement[]>([]);
   const attachedTrackSidsRef = React.useRef(new Set<string>());
+  const isLocalSpeaking = Boolean(listenerRoomRef.current?.localParticipant.isSpeaking);
 
   const subCategories = ['All', 'Podcast', '24/7 Gospel Radio', 'Audio Sermon', 'Devotional', 'Praise & Worship'];
 
@@ -367,15 +368,15 @@ export default function AudioPodcastHub({
             {remoteParticipants.slice(0, 11).map((participant, index) => (
               <div key={participant.identity} className="flex min-w-0 flex-col items-center text-center">
                 <div className="relative mb-2">
-                  <div className={`flex h-16 w-16 items-center justify-center rounded-full border-2 text-xl font-black text-white transition-all duration-200 sm:h-[72px] sm:w-[72px] ${
+                  <div className={`flex h-16 w-16 items-center justify-center rounded-full border-2 text-xl font-black transition-all duration-200 sm:h-[72px] sm:w-[72px] ${
                     participant.isSpeaking
-                      ? 'border-emerald-400 bg-emerald-500/25 shadow-[0_0_20px_rgba(52,211,153,0.45)] ring-4 ring-emerald-400/20'
-                      : 'border-slate-600 bg-gradient-to-br from-slate-700 to-slate-900'
+                      ? 'border-emerald-700 bg-emerald-100 text-emerald-950 shadow-[0_0_20px_rgba(52,211,153,0.3)] ring-4 ring-emerald-600/20 dark:border-emerald-400 dark:bg-emerald-500/25 dark:text-emerald-50 dark:shadow-[0_0_20px_rgba(52,211,153,0.45)] dark:ring-emerald-400/20'
+                      : 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-600 dark:bg-gradient-to-br dark:from-slate-700 dark:to-slate-900 dark:text-white'
                   }`}>
                     {participant.name.slice(0, 1).toUpperCase()}
                   </div>
                   {participant.isSpeaking ? (
-                    <span className="absolute -right-1 bottom-0 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-400 text-slate-950 shadow-lg">
+                    <span aria-label="Speaking" className="absolute -right-1 bottom-0 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-200 text-emerald-950 shadow-lg dark:bg-emerald-400 dark:text-slate-950">
                       <Mic className="h-3 w-3" />
                     </span>
                   ) : index < 2 ? (
@@ -470,7 +471,7 @@ export default function AudioPodcastHub({
                   onClick={leaveAudioSpace}
                   className="px-5 py-2.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-black transition shadow-lg shadow-rose-600/30 cursor-pointer"
                 >
-                  Leave Room
+                  Leave Space
                 </button>
               </div>
             </div>
@@ -518,23 +519,23 @@ export default function AudioPodcastHub({
 
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
                 <div className={`flex items-center gap-2 border px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
-                  listenerRoomRef.current?.localParticipant.isSpeaking
-                    ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-200 shadow-[0_0_14px_rgba(52,211,153,0.18)]'
-                    : 'border-slate-700 bg-slate-900 text-slate-300'
+                    isLocalSpeaking
+                      ? 'border-emerald-700 bg-emerald-100 text-emerald-950 shadow-[0_0_14px_rgba(52,211,153,0.18)] dark:border-emerald-400/70 dark:bg-emerald-500/15 dark:text-emerald-100'
+                      : 'border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
                 }`}>
-                  {listenerRoomRef.current?.localParticipant.isSpeaking
-                    ? <Mic className="h-3.5 w-3.5 text-emerald-400" />
+                    {isLocalSpeaking
+                      ? <Mic className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
                     : <span className="w-2 h-2 rounded-full bg-slate-500" />}
-                  <span>You ({localRole === 'host' ? 'Host' : localRole === 'cohost' ? 'Co-host' : localRole === 'speaker' ? 'Speaker' : 'Listening'})</span>
+                    <span>You ({isLocalSpeaking ? 'Speaking' : localRole === 'host' ? 'Host' : localRole === 'cohost' ? 'Co-host' : localRole === 'speaker' ? 'Speaker' : 'Listening'})</span>
                 </div>
                 {remoteParticipants.map(participant => (
                   <div key={participant.identity} className={`flex items-center gap-2 border px-3 py-1.5 rounded-full text-xs transition-all ${
                     participant.isSpeaking
-                      ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-200 shadow-[0_0_14px_rgba(52,211,153,0.18)]'
-                      : 'border-slate-800 bg-slate-900/80 text-slate-300'
+                        ? 'border-emerald-700 bg-emerald-100 text-emerald-950 shadow-[0_0_14px_rgba(52,211,153,0.18)] dark:border-emerald-400/70 dark:bg-emerald-500/15 dark:text-emerald-100'
+                        : 'border-slate-300 bg-white text-slate-700 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-300'
                   }`}>
                     <span className={`flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-black ${
-                      participant.isSpeaking ? 'bg-emerald-400 text-slate-950' : 'bg-slate-700 text-slate-200'
+                        participant.isSpeaking ? 'bg-emerald-200 text-emerald-950 dark:bg-emerald-400 dark:text-slate-950' : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
                     }`}>
                       {participant.isSpeaking ? <Mic className="h-3.5 w-3.5" /> : participant.name.slice(0, 1).toUpperCase()}
                     </span>
@@ -616,7 +617,7 @@ export default function AudioPodcastHub({
                   onClick={leaveAudioSpace}
                   className="px-5 py-2.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-black transition shadow-lg shadow-rose-600/30 cursor-pointer"
                 >
-                  Leave Room
+                  Leave Space
                 </button>
               </div>
             </div>
@@ -670,23 +671,23 @@ export default function AudioPodcastHub({
 
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
                 <div className={`flex items-center gap-2 border px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
-                  listenerRoomRef.current?.localParticipant.isSpeaking
-                    ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-200 shadow-[0_0_14px_rgba(52,211,153,0.18)]'
-                    : 'border-slate-700 bg-slate-900 text-slate-300'
+                  isLocalSpeaking
+                    ? 'border-emerald-700 bg-emerald-100 text-emerald-950 shadow-[0_0_14px_rgba(52,211,153,0.18)] dark:border-emerald-400/70 dark:bg-emerald-500/15 dark:text-emerald-100'
+                    : 'border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
                 }`}>
-                  {listenerRoomRef.current?.localParticipant.isSpeaking
-                    ? <Mic className="h-3.5 w-3.5 text-emerald-400" />
+                  {isLocalSpeaking
+                    ? <Mic className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
                     : <span className="w-2 h-2 rounded-full bg-slate-500" />}
-                  <span>You ({localRole === 'host' ? 'Host' : localRole === 'cohost' ? 'Co-host' : localRole === 'speaker' ? 'Speaker' : 'Listening'})</span>
+                  <span>You ({isLocalSpeaking ? 'Speaking' : localRole === 'host' ? 'Host' : localRole === 'cohost' ? 'Co-host' : localRole === 'speaker' ? 'Speaker' : 'Listening'})</span>
                 </div>
                 {remoteParticipants.map(participant => (
                   <div key={participant.identity} className={`flex items-center gap-2 border px-3 py-1.5 rounded-full text-xs transition-all ${
                     participant.isSpeaking
-                      ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-200 shadow-[0_0_14px_rgba(52,211,153,0.18)]'
-                      : 'border-slate-800 bg-slate-900/80 text-slate-300'
+                      ? 'border-emerald-700 bg-emerald-100 text-emerald-950 shadow-[0_0_14px_rgba(52,211,153,0.18)] dark:border-emerald-400/70 dark:bg-emerald-500/15 dark:text-emerald-100'
+                      : 'border-slate-300 bg-white text-slate-700 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-300'
                   }`}>
                     <span className={`flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-black ${
-                      participant.isSpeaking ? 'bg-emerald-400 text-slate-950' : 'bg-slate-700 text-slate-200'
+                      participant.isSpeaking ? 'bg-emerald-200 text-emerald-950 dark:bg-emerald-400 dark:text-slate-950' : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
                     }`}>
                       {participant.isSpeaking ? <Mic className="h-3.5 w-3.5" /> : participant.name.slice(0, 1).toUpperCase()}
                     </span>

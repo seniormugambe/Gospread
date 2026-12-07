@@ -834,15 +834,15 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
                     )}
                     <div className={`relative flex h-24 w-24 sm:h-28 sm:w-28 items-center justify-center rounded-full border-[3px] text-3xl font-black transition-all duration-300 ${
                       isSpeakingNow
-                        ? 'border-fuchsia-400 bg-fuchsia-900/40 text-fuchsia-200 shadow-[0_0_40px_rgba(192,86,243,0.5)]'
-                        : 'border-white/20 bg-white/[0.06] text-slate-200'
+                        ? 'border-fuchsia-700 bg-fuchsia-100 text-fuchsia-950 shadow-[0_0_40px_rgba(192,86,243,0.25)] dark:border-fuchsia-400 dark:bg-fuchsia-900/40 dark:text-fuchsia-200 dark:shadow-[0_0_40px_rgba(192,86,243,0.5)]'
+                        : 'border-slate-300 bg-slate-100 text-slate-700 dark:border-white/20 dark:bg-white/[0.06] dark:text-slate-200'
                     }`}>
                       {currentUser?.avatarUrl || currentUser?.avatar
                         ? <img src={currentUser.avatarUrl || currentUser.avatar} alt="" className="h-full w-full rounded-full object-cover" />
                         : hostInitial}
                     </div>
                     {isSpeakingNow && (
-                      <span className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#1c0a2e] bg-fuchsia-500 text-white shadow">
+                      <span aria-label="Speaking" className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-fuchsia-700 text-fuchsia-50 shadow dark:border-[#1c0a2e] dark:bg-fuchsia-500 dark:text-white">
                         <Mic2 className="h-3.5 w-3.5" />
                       </span>
                     )}
@@ -852,6 +852,11 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-fuchsia-500/20 border border-fuchsia-500/30 px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-fuchsia-300">
                       <Mic2 className="h-2.5 w-2.5" /> Host
                     </span>
+                    {isSpeakingNow && (
+                      <span role="status" aria-live="polite" className="inline-flex items-center gap-1 rounded-full border border-emerald-700/30 bg-emerald-100 px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-900 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-200">
+                        <Mic className="h-2.5 w-2.5 text-emerald-700 dark:text-emerald-300" /> Speaking
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -871,13 +876,13 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
                           <div key={participant.identity} className="flex min-w-0 flex-col items-center gap-1.5 text-center">
                             <div className={`flex h-12 w-12 items-center justify-center rounded-full border text-sm font-black transition-all duration-200 ${
                               speaking
-                                ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 shadow-[0_0_16px_rgba(52,211,153,0.4)]'
-                                : 'border-white/10 bg-white/[0.05] text-slate-300'
+                                ? 'border-emerald-700 bg-emerald-100 text-emerald-950 shadow-[0_0_16px_rgba(52,211,153,0.25)] dark:border-emerald-400 dark:bg-emerald-500/20 dark:text-emerald-100 dark:shadow-[0_0_16px_rgba(52,211,153,0.4)]'
+                                : 'border-slate-300 bg-slate-100 text-slate-700 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300'
                             }`}>
                               {speaking ? <Mic className="h-4 w-4" /> : participant.name.slice(0, 1).toUpperCase()}
                             </div>
                             <p className="w-full truncate text-[10px] font-semibold text-slate-300">{participant.name}</p>
-                            <span className={`text-[9px] font-bold ${speaking ? 'text-emerald-400' : 'text-slate-600'}`}>
+                            <span className={`text-[9px] font-bold ${speaking ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-400'}`}>
                               {speaking ? 'Talking' : 'Listening'}
                             </span>
                           </div>
