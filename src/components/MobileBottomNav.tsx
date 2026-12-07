@@ -1,16 +1,15 @@
 import React from 'react';
 import { 
   Compass, 
-  User, 
   Tv, 
-  Mic2,
   Building2,
+  Clapperboard,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 
 interface MobileBottomNavProps {
   activeTab: 'platform' | 'generated' | 'create' | 'profile' | 'history' | 'discover' | 'community' | 'auth';
-  onNavigate: (tab: 'platform' | 'profile' | 'discover', category?: string) => void;
+  onNavigate: (tab: 'platform' | 'profile' | 'discover' | 'create', category?: string) => void;
   selectedCategory: string;
   watchHistoryCount?: number;
   onOpenShorts?: () => void;
@@ -24,9 +23,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 }) => {
   const isHomeActive = activeTab === 'platform' && selectedCategory === 'All';
   const isLiveActive = activeTab === 'platform' && (selectedCategory === 'Live' || selectedCategory === 'Live Worship');
-  const isSermonsActive = activeTab === 'platform' && selectedCategory === 'Sermons';
+  const isCreatorStudioActive = activeTab === 'create';
   const isMinistriesActive = activeTab === 'discover';
-  const isProfileActive = activeTab === 'profile' || activeTab === 'auth';
 
   return (
     <nav className="mobile-bottom-nav md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#090a0d]/95 backdrop-blur-2xl border-t border-slate-800/90 px-2 pt-1.5 pb-[max(env(safe-area-inset-bottom,0px),8px)] flex items-center justify-around shadow-2xl select-none">
@@ -80,27 +78,27 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         <span className="text-[10px] mt-1 tracking-tight font-medium relative z-10">Live</span>
       </motion.button>
 
-      {/* 3. Sermons */}
+      {/* 3. Creator Studio */}
       <motion.button
         whileTap={{ scale: 0.92 }}
         onClick={() => {
-          onNavigate('platform', 'Sermons');
+          onNavigate('create');
         }}
         className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] px-2 py-1 rounded-2xl transition relative ${
-          isSermonsActive
+          isCreatorStudioActive
             ? 'text-amber-400 font-bold'
             : 'text-slate-400 hover:text-slate-200'
         }`}
       >
-        {isSermonsActive && (
+        {isCreatorStudioActive && (
           <motion.div
             layoutId="mobileActivePill"
             className="absolute inset-0 bg-amber-500/15 rounded-2xl border border-amber-500/30 shadow-inner"
             transition={{ type: 'spring', stiffness: 400, damping: 30 }}
           />
         )}
-        <Mic2 className={`w-5 h-5 relative z-10 ${isSermonsActive ? 'text-amber-400' : 'text-slate-400'}`} />
-        <span className="text-[10px] mt-1 tracking-tight font-medium relative z-10">Sermons</span>
+        <Clapperboard className={`w-5 h-5 relative z-10 ${isCreatorStudioActive ? 'text-amber-400' : 'text-slate-400'}`} />
+        <span className="text-[10px] mt-1 tracking-tight font-medium relative z-10">Studio</span>
       </motion.button>
 
       {/* 4. Ministries */}
@@ -124,29 +122,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         )}
         <Building2 className={`w-5 h-5 relative z-10 ${isMinistriesActive ? 'text-amber-400' : 'text-slate-400'}`} />
         <span className="text-[10px] mt-1 tracking-tight font-medium relative z-10">Ministries</span>
-      </motion.button>
-
-      {/* 5. Profile / Account */}
-      <motion.button
-        whileTap={{ scale: 0.92 }}
-        onClick={() => {
-          onNavigate('profile');
-        }}
-        className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] px-2 py-1 rounded-2xl transition relative ${
-          isProfileActive
-            ? 'text-amber-400 font-bold'
-            : 'text-slate-400 hover:text-slate-200'
-        }`}
-      >
-        {isProfileActive && (
-          <motion.div
-            layoutId="mobileActivePill"
-            className="absolute inset-0 bg-amber-500/15 rounded-2xl border border-amber-500/30 shadow-inner"
-            transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-          />
-        )}
-        <User className={`w-5 h-5 relative z-10 ${isProfileActive ? 'text-amber-400' : 'text-slate-400'}`} />
-        <span className="text-[10px] mt-1 tracking-tight font-medium relative z-10">Account</span>
       </motion.button>
     </nav>
   );

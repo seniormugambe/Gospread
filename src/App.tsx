@@ -114,14 +114,14 @@ const LEGACY_PROFILE_PLACEHOLDERS = new Set([
 ]);
 
 type MobileNavigationState = {
-  activeTab: 'platform' | 'profile' | 'discover' | 'auth';
+  activeTab: 'platform' | 'profile' | 'discover' | 'create' | 'auth';
   selectedCategory: string;
 };
 
 const MOBILE_NAVIGATION_STATE_KEY = 'gospreadMobileNavigation';
 
 const isMobileNavigationTab = (tab: unknown): tab is MobileNavigationState['activeTab'] =>
-  tab === 'platform' || tab === 'profile' || tab === 'discover' || tab === 'auth';
+  tab === 'platform' || tab === 'profile' || tab === 'discover' || tab === 'create' || tab === 'auth';
 
 const getMobileNavigationState = (historyState: unknown): MobileNavigationState | null => {
   if (!historyState || typeof historyState !== 'object') return null;
@@ -1206,7 +1206,7 @@ export default function App() {
   };
 
   const handleMobileNavigation = (
-    tab: 'platform' | 'profile' | 'discover',
+    tab: 'platform' | 'profile' | 'discover' | 'create',
     category = selectedCategory,
   ) => {
     if (tab === 'platform' && category === 'All') {
@@ -1215,7 +1215,7 @@ export default function App() {
     }
 
     const requiresAuthentication =
-      tab === 'profile' &&
+      (tab === 'profile' || tab === 'create') &&
       !userSession.isLoggedIn &&
       !(djangoApi.getAccessToken() || userSession.token);
     const nextTab = requiresAuthentication ? 'auth' : tab;
@@ -1232,6 +1232,7 @@ export default function App() {
     setActiveVideo(null);
     setIsPipDocked(false);
     if (tab === 'profile') openProtectedTab('profile');
+    else if (tab === 'create') openProtectedTab('create');
     else setActiveTab(tab);
   };
 
@@ -1447,7 +1448,7 @@ export default function App() {
         
         {/* 💻 DESKTOP PLATFORM SIDE MENU (Persistent & Collapsible) */}
         {isSidebarOpen && (
-          <aside className={`hidden md:block shrink-0 w-64 lg:w-72 border-r select-none z-30 transition-all duration-300 ${
+          <aside className={`nav-drawer nav-drawer-desktop hidden md:block shrink-0 w-64 lg:w-72 border-r select-none z-30 transition-all duration-300 ${
             theme === 'light' 
               ? 'bg-white/95 border-slate-200/90 text-slate-800 shadow-sm' 
               : 'bg-[#0c0c0e]/95 border-slate-800/80 text-slate-200 shadow-xl'
@@ -1636,7 +1637,7 @@ export default function App() {
                 animate={{ x: 0 }}
                 exit={{ x: '-100%' }}
                 transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                className={`relative w-80 max-w-[85vw] border-r h-full flex flex-col justify-between p-4 z-10 overflow-y-auto shadow-2xl ${
+                className={`nav-drawer nav-drawer-mobile relative w-80 max-w-[85vw] border-r h-full flex flex-col justify-between p-4 z-10 overflow-y-auto shadow-2xl ${
                   theme === 'light' ? 'bg-white text-slate-800 border-slate-200' : 'bg-[#0c0c0e] text-slate-200 border-slate-800'
                 }`}
               >

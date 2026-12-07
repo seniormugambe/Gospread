@@ -90,114 +90,101 @@
   border: 1px solid rgba(255, 255, 255, 0.25) !important;
 }
 
-/* 2. Sidebar Navigation */
-.light-theme aside {
-  background-color: rgba(255, 255, 255, 0.92) !important;
-  backdrop-filter: blur(20px) !important;
-  border-right: 1px solid rgba(244, 114, 182, 0.3) !important;
-  box-shadow: 4px 0 25px rgba(236, 72, 153, 0.08) !important;
+/* 2. Light-theme navigation drawer */
+.light-theme .nav-drawer {
+  background:
+    linear-gradient(180deg, rgba(224, 242, 254, 0.98) 0%, rgba(253, 242, 248, 0.62) 48%, rgba(255, 255, 255, 0.98) 100%) !important;
+  color: #1e293b !important;
+  border-color: rgba(244, 114, 182, 0.24) !important;
+  backdrop-filter: blur(24px) !important;
 }
 
-.light-theme aside * {
-  color: #0f172a !important;
+.light-theme .nav-drawer-desktop {
+  box-shadow: 12px 0 32px -24px rgba(15, 23, 42, 0.28) !important;
 }
 
-.light-theme aside .text-slate-500,
-.light-theme aside .text-slate-400 {
-  color: #475569 !important;
+.light-theme .nav-drawer-mobile {
+  box-shadow: 20px 0 50px -20px rgba(236, 72, 153, 0.26) !important;
 }
 
-.light-theme aside .bg-pink-500\/10,
-.light-theme aside [class*="bg-pink"] {
+.light-theme .nav-drawer .menu-section {
   color: #be185d !important;
+  letter-spacing: 0.16em;
 }
 
-/* Sunset side menu items */
-.light-theme aside {
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(253, 242, 248, 0.94) 55%, rgba(224, 242, 254, 0.94) 100%) !important;
+.light-theme .nav-drawer .menu-section::after {
+  background: linear-gradient(90deg, rgba(236, 72, 153, 0.32), transparent) !important;
 }
 
-.light-theme aside .menu-section {
-  color: #be185d !important;
-}
-
-.light-theme aside .menu-section::after {
-  background: linear-gradient(90deg, rgba(236, 72, 153, 0.35), transparent) !important;
-}
-
-.light-theme aside .menu-item {
+.light-theme .nav-drawer .menu-item {
+  min-height: 44px;
   border: 1px solid transparent;
-  transition: background-color 0.2s, box-shadow 0.2s, transform 0.2s, border-color 0.2s;
+  color: #475569 !important;
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
 }
 
-.light-theme aside .menu-item:hover {
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.95), rgba(251, 207, 232, 0.35)) !important;
-  border-color: rgba(244, 114, 182, 0.35);
-  box-shadow: 0 4px 14px rgba(236, 72, 153, 0.12);
+.light-theme .nav-drawer .menu-item:hover {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.96), rgba(224, 242, 254, 0.72), rgba(252, 231, 243, 0.72)) !important;
+  border-color: rgba(244, 114, 182, 0.34);
+  color: #1e293b !important;
+  box-shadow: 0 6px 16px -10px rgba(236, 72, 153, 0.28);
+  transform: translateX(2px);
 }
 
-.light-theme aside .menu-item:hover .menu-icon {
-  background: linear-gradient(135deg, #7dd3fc, #f9a8d4) !important;
-}
-
-.light-theme aside .menu-item:hover .menu-icon svg {
-  color: #0f172a !important;
-}
-
-.light-theme aside .menu-item-active {
-  background: linear-gradient(90deg, #ffffff 0%, #fce7f3 60%, #e0f2fe 100%) !important;
-  border-color: rgba(236, 72, 153, 0.45);
-  box-shadow: 0 8px 22px rgba(236, 72, 153, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-}
-
-.light-theme aside .menu-item-active,
-.light-theme aside .menu-item-active > span:not(.menu-icon):not(.menu-badge) {
+.light-theme .nav-drawer .menu-item-active {
+  background: linear-gradient(90deg, #ffffff 0%, #fce7f3 58%, #e0f2fe 100%) !important;
+  border-color: rgba(236, 72, 153, 0.42);
   color: #9d174d !important;
-  font-weight: 800;
+  box-shadow: 0 8px 22px -14px rgba(236, 72, 153, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 
-.light-theme aside .menu-accent {
+.light-theme .nav-drawer .menu-accent {
+  height: 22px;
+  width: 3px;
   background: linear-gradient(180deg, #38bdf8, #ec4899) !important;
+  box-shadow: 0 2px 8px rgba(236, 72, 153, 0.32);
 }
 
-.light-theme aside .menu-icon {
+.light-theme .nav-drawer .menu-icon {
+  width: 34px;
+  height: 34px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff !important;
+  color: #64748b !important;
+  box-shadow: 0 3px 10px -7px rgba(15, 23, 42, 0.55);
+}
+
+.light-theme .nav-drawer .menu-item:hover .menu-icon {
+  border-color: rgba(244, 114, 182, 0.48);
   background: linear-gradient(135deg, #e0f2fe, #fce7f3) !important;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 2px 6px rgba(56, 189, 248, 0.2);
+  color: #9d174d !important;
 }
 
-.light-theme aside .menu-icon svg {
-  color: #0369a1 !important;
-}
-
-.light-theme aside .menu-item-active .menu-icon {
+.light-theme .nav-drawer .menu-item-active .menu-icon {
+  border-color: rgba(255, 255, 255, 0.9);
   background: linear-gradient(135deg, #38bdf8, #ec4899) !important;
-  box-shadow: 0 6px 14px rgba(236, 72, 153, 0.4);
+  color: #fff !important;
+  box-shadow: 0 7px 16px -8px rgba(236, 72, 153, 0.58);
 }
 
-.light-theme aside .menu-item-active .menu-icon svg {
+.light-theme .nav-drawer .menu-badge {
   color: #ffffff !important;
+  box-shadow: 0 3px 8px -5px rgba(15, 23, 42, 0.45);
 }
 
-/* Badges keep their own readable colours instead of the forced dark text */
-.light-theme aside .menu-badge {
-  color: #ffffff !important;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+.light-theme .nav-drawer .menu-badge.bg-amber-400,
+.light-theme .nav-drawer .menu-badge.bg-amber-500 {
+  color: #422006 !important;
 }
 
-.light-theme aside .menu-badge.bg-amber-400,
-.light-theme aside .menu-badge.bg-amber-500 {
-  color: #0f172a !important;
-}
-
-.light-theme aside .menu-badge[class*="bg-amber-500/20"] {
-  color: #92400e !important;
+.light-theme .nav-drawer .menu-badge[class*="bg-amber-500/20"],
+.light-theme .nav-drawer .menu-badge[class*="bg-emerald-600/20"] {
+  border-color: rgba(245, 158, 11, 0.28);
   box-shadow: none;
 }
 
-.light-theme aside .menu-badge[class*="bg-emerald-600/20"] {
-  color: #047857 !important;
-  box-shadow: none;
+.light-theme .nav-drawer hr {
+  border-color: rgba(226, 232, 240, 0.9) !important;
 }
 
 /* 3. Universal Pods & Cards (Clean High-Contrast Light Cards) */
