@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from urllib.parse import urlsplit
 
 import boto3
+import jwt
 from botocore.exceptions import ClientError
 from django.contrib.auth.forms import PasswordResetForm
 from django.conf import settings
@@ -1168,7 +1169,15 @@ class AudioSpaceTokenView(generics.GenericAPIView):
                 can_publish_sources=publish_sources,
             ))
 
-            participant_token = token.to_jwt()
+            generated_token = token.to_jwt()
+            token_claims = jwt.decode(
+                generated_token,
+                api_secret,
+                algorithms=["HS256"],
+                issuer=api_key,
+            )
+            token_claims["iat"] = token_claims["nbf"]
+            participant_token = jwt.encode(token_claims, api_secret, algorithm="HS256")
         except Exception:
             logger.exception("Failed to generate audio space token")
             return Response({
