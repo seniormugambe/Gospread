@@ -98,7 +98,7 @@ services:
     name: gospread
     runtime: static
     buildCommand: |
-      npm install
+      npm ci --include=dev
       npm run build
     staticPublishPath: dist
     routes:

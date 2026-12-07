@@ -240,6 +240,10 @@ class AudioSpaceTokenJWTStructureTests(APITestCase):
                 self.assertTrue(grants.get('can_publish'), "VideoGrants.can_publish should be true for host")
                 self.assertTrue(grants.get('room_join'), "VideoGrants.room_join should be true")
                 self.assertTrue(grants.get('can_subscribe'), "VideoGrants.can_subscribe should be true")
+                self.assertEqual(
+                    payload['video']['canPublishSources'],
+                    ['microphone', 'camera', 'screen_share', 'screen_share_audio'],
+                )
 
     def test_guest_token_identity_matches(self):
         """

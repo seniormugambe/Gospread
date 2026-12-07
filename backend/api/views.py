@@ -1151,10 +1151,10 @@ class AudioSpaceTokenView(generics.GenericAPIView):
         publish_sources = []
         if can_publish:
             publish_sources = [
-                livekit_models.TrackSource.MICROPHONE,
-                livekit_models.TrackSource.CAMERA,
-                livekit_models.TrackSource.SCREEN_SHARE,
-                livekit_models.TrackSource.SCREEN_SHARE_AUDIO,
+                "microphone",
+                "camera",
+                "screen_share",
+                "screen_share_audio",
             ]
 
         try:
