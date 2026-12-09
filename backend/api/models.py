@@ -261,6 +261,11 @@ class LiveStream(models.Model):
         VIDEO = "video", "Video"
         AUDIO = "audio", "Audio"
 
+    class ScheduleType(models.TextChoices):
+        LIVE_BROADCAST = "live_broadcast", "Live broadcast"
+        PRERECORDED_PREMIERE = "prerecorded_premiere", "Prerecorded premiere"
+        PRAYER_SUMMIT = "prayer_summit", "Prayer summit"
+
     class Status(models.TextChoices):
         SCHEDULED = "scheduled", "Scheduled"
         LIVE = "live", "Live"
@@ -287,6 +292,14 @@ class LiveStream(models.Model):
     is_featured = models.BooleanField(default=False)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.SCHEDULED)
     scheduled_for = models.DateTimeField()
+    schedule_type = models.CharField(
+        max_length=24,
+        choices=ScheduleType.choices,
+        default=ScheduleType.LIVE_BROADCAST,
+    )
+    speaker_name = models.CharField(max_length=150, blank=True)
+    scripture_reference = models.CharField(max_length=120, blank=True)
+    schedule_timezone = models.CharField(max_length=64, default="Africa/Kampala")
     started_at = models.DateTimeField(null=True, blank=True)
     ended_at = models.DateTimeField(null=True, blank=True)
     viewer_count = models.PositiveIntegerField(default=0)

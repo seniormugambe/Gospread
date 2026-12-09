@@ -88,6 +88,8 @@ import {
   type CreatorAnalyticsApi,
   type CreatorAnalyticsRange,
   type PendingSermonUpload,
+  type ScheduledLiveStreamApi,
+  type LiveStreamScheduleType,
   UPLOAD_SESSION_LIMIT_CODE,
   getApiErrorCode,
 } from '../services/djangoApi';
@@ -183,6 +185,26 @@ function scheduledDateToIso(date: string, time: string, timezoneLabel: string): 
     throw new Error('The selected local time does not exist in this timezone. Choose another time.');
   }
   return new Date(candidate).toISOString();
+}
+
+function scheduledInputForTimezone(isoString: string, timeZone: string) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(new Date(isoString))
+      .map(part => [part.type, part.value]),
+  );
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${parts.hour}:${parts.minute}`,
+  };
 }
 
 export const AI_THUMBNAIL_PRESETS: AiThumbnailPreset[] = [
@@ -613,7 +635,6 @@ export default function CreatePage({
     scheduleType,
     scheduleScripture,
     scheduleDescription,
-    notifySubscribers,
   } = broadcastState;
   const createBroadcastStateSetter = createStateSetter<BroadcastWorkflowState>();
   const setLiveSetupStep = createBroadcastStateSetter(dispatchBroadcastState, 'liveSetupStep');
@@ -649,7 +670,6 @@ export default function CreatePage({
   const setScheduleType = createBroadcastStateSetter(dispatchBroadcastState, 'scheduleType');
   const setScheduleScripture = createBroadcastStateSetter(dispatchBroadcastState, 'scheduleScripture');
   const setScheduleDescription = createBroadcastStateSetter(dispatchBroadcastState, 'scheduleDescription');
-  const setNotifySubscribers = createBroadcastStateSetter(dispatchBroadcastState, 'notifySubscribers');
 
   const pendingLiveVideoRef = useRef<VideoStream | null>(null);
   const cameraPreviewRef = useRef<HTMLVideoElement>(null);
@@ -662,6 +682,10 @@ export default function CreatePage({
   const [overviewShowKey, setOverviewShowKey] = useState(false);
   const [overviewSimulatedSignal, setOverviewSimulatedSignal] = useState(false);
   const [scheduledPremiereReminded, setScheduledPremiereReminded] = useState(false);
+  const [editingScheduleId, setEditingScheduleId] = useState<number | null>(null);
+  const [scheduleSubmitError, setScheduleSubmitError] = useState<string | null>(null);
+  const [isSubmittingSchedule, setIsSubmittingSchedule] = useState(false);
+  const [scheduleRefreshKey, setScheduleRefreshKey] = useState(0);
 
   // 💳 GIVING & PAYOUT ACCOUNTS STATE
   const [payoutAccounts, setPayoutAccounts] = useState<PayoutAccountItem[]>([]);
@@ -1581,36 +1605,81 @@ export default function CreatePage({
   };
 
   // Submit Handler for Action 3: Schedule Broadcast
-  const handleScheduleSubmit = (e: FormEvent) => {
+  const handleScheduleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    prepareGlobalRegistration();
+    setScheduleSubmitError(null);
+    const accessToken = djangoApi.getAccessToken() || currentUser?.token;
+    if (!accessToken) {
+      setScheduleSubmitError('Sign in before scheduling a broadcast.');
+      onRequireAuth?.();
+      return;
+    }
 
-    const formattedDateStr = `${scheduleDate} at ${scheduleTime} ${scheduleTimezone}`;
+    try {
+      if (!djangoApi.getAccessToken()) djangoApi.setTokens(accessToken);
+      const scheduledFor = scheduledDateToIso(scheduleDate, scheduleTime, scheduleTimezone);
+      if (new Date(scheduledFor).getTime() <= Date.now()) {
+        throw new Error('Choose a future broadcast time.');
+      }
 
-    const newVideo: VideoStream = {
-      id: `sched-${Date.now()}`,
-      title: `[UPCOMING] ${scheduleTitle || 'Scheduled Broadcast'}`,
-      speakerOrArtist: scheduleSpeaker || ownerName,
-      churchOrMinistry: ministryName,
-      channelAvatar: avatarUrl,
-      subscribersCount: '',
-      likesCount: '0',
-      category: 'Live Worship',
-      isLive: false,
-      duration: 'Upcoming Premiere',
-      viewsText: `Premiering on ${scheduleDate}`,
-      thumbnail: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=1200&q=80',
-      description: `${scheduleDescription} • Scheduled for ${formattedDateStr}`,
-      bibleVerse: scheduleScripture || 'Romans 8:28',
-      date: formattedDateStr
-    };
+      setIsSubmittingSchedule(true);
+      prepareGlobalRegistration();
+      const payload = {
+        title: scheduleTitle.trim(),
+        description: scheduleDescription.trim(),
+        scheduled_for: scheduledFor,
+        schedule_type: scheduleType,
+        speaker_name: scheduleSpeaker.trim(),
+        scripture_reference: scheduleScripture.trim(),
+        schedule_timezone: scheduleTimezone,
+      };
+      const saved = editingScheduleId
+        ? await djangoApi.rescheduleLiveStream(editingScheduleId, payload)
+        : await djangoApi.createScheduledLiveStream(payload);
+      const formattedDateStr = new Intl.DateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: saved.schedule_timezone,
+      }).format(new Date(saved.scheduled_for));
 
-    setCreatedStream(newVideo);
-    setIsSubmitted(true);
+      setCreatedStream({
+        id: String(saved.id),
+        title: saved.title,
+        speakerOrArtist: saved.speaker_name || saved.host_name || scheduleSpeaker || ownerName,
+        churchOrMinistry: ministryName,
+        channelAvatar: saved.channel_avatar || avatarUrl,
+        subscribersCount: '',
+        likesCount: '0',
+        category: 'Live Worship',
+        isLive: false,
+        duration: 'Scheduled broadcast',
+        viewsText: 'Scheduled in Creator Studio',
+        thumbnail: saved.thumbnail_url || 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=1200&q=80',
+        description: saved.description,
+        bibleVerse: saved.scripture_reference || undefined,
+        date: formattedDateStr,
+      });
+      setScheduleRefreshKey(key => key + 1);
+      setIsSubmitted(true);
+    } catch (error) {
+      setScheduleSubmitError(
+        error instanceof Error ? error.message : 'Could not save this broadcast schedule.',
+      );
+    } finally {
+      setIsSubmittingSchedule(false);
+    }
   };
 
   const handleFinishAndWatch = () => {
     if (createdStream) {
+      if (studioAction === 'schedule') {
+        setIsSubmitted(false);
+        setCreatedStream(null);
+        setStudioAction('choose');
+        setStudioNavTab('content');
+        setContentSubTab('scheduled');
+        return;
+      }
       if (publishActionOption === 'publish_now' && videoVisibility === 'public') {
         onPublishSuccess(createdStream);
       } else {
@@ -2108,7 +2177,28 @@ export default function CreatePage({
             onEnterLiveControlRoom={() => {
               setStudioAction('live_control_room');
             }}
-            onTriggerSchedule={() => {
+            scheduleRefreshKey={scheduleRefreshKey}
+            onTriggerSchedule={(scheduledItem) => {
+              setIsSubmitted(false);
+              setCreatedStream(null);
+              setScheduleSubmitError(null);
+              if (scheduledItem) {
+                const localTime = scheduledInputForTimezone(
+                  scheduledItem.scheduled_for,
+                  scheduledItem.schedule_timezone,
+                );
+                setEditingScheduleId(scheduledItem.id);
+                setScheduleTitle(scheduledItem.title);
+                setScheduleSpeaker(scheduledItem.speaker_name || scheduledItem.host_name);
+                setScheduleDate(localTime.date);
+                setScheduleTime(localTime.time);
+                setScheduleTimezone(scheduledItem.schedule_timezone);
+                setScheduleType(scheduledItem.schedule_type);
+                setScheduleScripture(scheduledItem.scripture_reference);
+                setScheduleDescription(scheduledItem.description);
+              } else {
+                setEditingScheduleId(null);
+              }
               setStudioAction('schedule');
             }}
             onMediaDeleted={onMediaDeleted}
@@ -5131,6 +5221,11 @@ export default function CreatePage({
           </div>
 
           <form onSubmit={handleScheduleSubmit} className="space-y-6">
+            {scheduleSubmitError && (
+              <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-950/30 px-4 py-3 text-xs font-semibold text-rose-200">
+                {scheduleSubmitError}
+              </p>
+            )}
             <div className="bg-[#181818] border border-slate-800 rounded-3xl p-5 sm:p-6 space-y-4">
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <CalendarDays className="w-4 h-4 text-blue-400" />
@@ -5169,12 +5264,12 @@ export default function CreatePage({
                   <label className="block text-xs font-bold text-slate-300 mb-1">Broadcast Type</label>
                   <select
                     value={scheduleType}
-                    onChange={(e) => setScheduleType(e.target.value as any)}
+                    onChange={(e) => setScheduleType(e.target.value as LiveStreamScheduleType)}
                     className="w-full bg-[#0f0f0f] border border-slate-700 focus:border-blue-400 rounded-2xl px-4 py-2.5 text-xs text-white focus:outline-none"
                   >
-                    <option value="Live Broadcast Premiere">Live Broadcast Premiere</option>
-                    <option value="Prerecorded Video Premiere">Prerecorded Video Premiere</option>
-                    <option value="Prayer Summit">Global Online Prayer Summit</option>
+                    <option value="live_broadcast">Live Broadcast</option>
+                    <option value="prerecorded_premiere">Prerecorded Video Premiere</option>
+                    <option value="prayer_summit">Global Online Prayer Summit</option>
                   </select>
                 </div>
               </div>
@@ -5210,11 +5305,11 @@ export default function CreatePage({
                     onChange={(e) => setScheduleTimezone(e.target.value)}
                     className="w-full bg-[#0f0f0f] border border-slate-700 focus:border-blue-400 rounded-2xl px-4 py-2.5 text-xs text-white focus:outline-none"
                   >
-                    <option value="EST (UTC-5)">EST (UTC-5)</option>
-                    <option value="EAT (UTC+3)">EAT - Nairobi / Kampala (UTC+3)</option>
-                    <option value="WAT (UTC+1)">WAT - Lagos / Abuja (UTC+1)</option>
-                    <option value="GMT (UTC+0)">GMT - London / Accra (UTC+0)</option>
-                    <option value="PST (UTC-8)">PST (UTC-8)</option>
+                    <option value="Africa/Kampala">Kampala (EAT)</option>
+                    <option value="Africa/Lagos">Lagos (WAT)</option>
+                    <option value="Europe/London">London</option>
+                    <option value="America/New_York">New York</option>
+                    <option value="America/Los_Angeles">Los Angeles</option>
                   </select>
                 </div>
               </div>
@@ -5241,19 +5336,9 @@ export default function CreatePage({
                 />
               </div>
 
-              {/* Subscriber Notification Checkbox */}
-              <label className="flex items-center gap-2 pt-1 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={notifySubscribers}
-                  onChange={(e) => setNotifySubscribers(e.target.checked)}
-                  className="rounded text-blue-600 focus:ring-blue-500"
-                />
-                <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-                  <Bell className="w-3.5 h-3.5 text-amber-400" />
-                  Automatically alert and notify {ministryName}'s followers 1 hour before start
-                </span>
-              </label>
+              <p className="pt-1 text-[11px] text-slate-500">
+                Follower notifications are not available yet. This schedule will be saved to Creator Studio; it will not start the broadcast automatically.
+              </p>
             </div>
 
             {/* Submit Bar */}
@@ -5268,10 +5353,11 @@ export default function CreatePage({
 
               <button
                 type="submit"
+                disabled={isSubmittingSchedule}
                 className="px-6 py-3 rounded-full bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 text-white font-black text-xs flex items-center gap-2 shadow-xl shadow-blue-600/30 transition cursor-pointer"
               >
                 <Calendar className="w-4 h-4" />
-                <span>Schedule Premiere for {ministryName}</span>
+                <span>{isSubmittingSchedule ? 'Saving schedule…' : editingScheduleId ? 'Update Broadcast Schedule' : `Schedule Broadcast for ${ministryName}`}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -5293,14 +5379,18 @@ export default function CreatePage({
             </div>
             <div>
               <h2 className="text-lg sm:text-xl font-black text-white tracking-tight">
-                {publishActionOption === 'save_draft'
+                {studioAction === 'schedule'
+                  ? editingScheduleId ? 'Broadcast schedule updated' : 'Broadcast scheduled'
+                  : publishActionOption === 'save_draft'
                   ? 'Draft saved to Creator Studio'
                   : publishActionOption === 'schedule'
                     ? `${createdStream.mediaKind === 'audio' ? 'Audio' : 'Video'} scheduled for ${publishScheduledDate} at ${publishScheduledTime}`
                     : `${createdStream.mediaKind === 'audio' ? 'Audio' : 'Video'} published for ${ministryName}`}
               </h2>
               <p className="text-xs text-slate-300 mt-1">
-                {publishActionOption === 'save_draft'
+                {studioAction === 'schedule'
+                  ? 'The schedule is saved in Creator Studio. The broadcast must still be started manually; follower notifications are not available yet.'
+                  : publishActionOption === 'save_draft'
                   ? `This ${createdStream.mediaKind === 'audio' ? 'audio' : 'video'} is saved as an unpublished draft.`
                   : publishActionOption === 'schedule'
                     ? `Gospread will publish it when the feed is requested after its scheduled time. Visibility: ${videoVisibility}.`
@@ -5338,11 +5428,13 @@ export default function CreatePage({
               onClick={handleFinishAndWatch}
               className="px-5 py-2.5 rounded-full bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-red-600/20 transition shrink-0 cursor-pointer"
             >
-              {publishActionOption === 'publish_now' && videoVisibility === 'public'
+              {studioAction !== 'schedule' && publishActionOption === 'publish_now' && videoVisibility === 'public'
                 ? <Play className="w-4 h-4 fill-current" />
                 : <ArrowLeft className="w-4 h-4" />}
               <span>
-                {publishActionOption === 'publish_now' && videoVisibility === 'public'
+                {studioAction === 'schedule'
+                  ? 'View scheduled content'
+                  : publishActionOption === 'publish_now' && videoVisibility === 'public'
                   ? createdStream.mediaKind === 'audio' ? 'Listen in Audio Hub' : 'Watch on Feed'
                   : 'Back to Creator Studio'}
               </span>
@@ -5608,7 +5700,7 @@ export default function CreatePage({
               onClick={handleFinishAndWatch}
               className="px-6 py-2.5 rounded-full bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-red-600/20 transition cursor-pointer"
             >
-              <span>Watch on Video Player</span>
+              <span>{studioAction === 'schedule' ? 'Open scheduled content' : 'Watch on Video Player'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>

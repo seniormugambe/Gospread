@@ -1951,6 +1951,92 @@ class DiscoveryAlgorithmTests(APITestCase):
 
 
 class LiveStreamTests(APITestCase):
+    def test_schedule_broadcast_persists_owner_and_schedule_details(self):
+        host = User.objects.create_user(username="schedule-host", email="schedule-host@example.com", password="StrongPass123!")
+        self.client.force_authenticate(user=host)
+        scheduled_for = timezone.now() + timedelta(days=2)
+
+        response = self.client.post("/api/v1/streams/schedule/", {
+            "title": "Midweek prayer",
+            "description": "A community prayer service",
+            "scheduled_for": scheduled_for.isoformat(),
+            "schedule_type": LiveStream.ScheduleType.PRAYER_SUMMIT,
+            "scripture_reference": "Romans 8:28",
+            "schedule_timezone": "Africa/Kampala",
+        }, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        stream = LiveStream.objects.get(id=response.data["id"])
+        self.assertEqual(stream.created_by, host)
+        self.assertEqual(stream.status, LiveStream.Status.SCHEDULED)
+        self.assertEqual(stream.schedule_type, LiveStream.ScheduleType.PRAYER_SUMMIT)
+        self.assertEqual(stream.scripture_reference, "Romans 8:28")
+        self.assertEqual(stream.schedule_timezone, "Africa/Kampala")
+        self.assertTrue(response.data["is_owner"])
+
+    def test_schedule_broadcast_rejects_past_times_and_reschedules_future_times(self):
+        host = User.objects.create_user(username="schedule-editor", email="schedule-editor@example.com", password="StrongPass123!")
+        self.client.force_authenticate(user=host)
+
+        past = self.client.post("/api/v1/streams/schedule/", {
+            "title": "Past service",
+            "scheduled_for": (timezone.now() - timedelta(minutes=1)).isoformat(),
+        }, format="json")
+        self.assertEqual(past.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("scheduled_for", past.data)
+
+        invalid_timezone = self.client.post("/api/v1/streams/schedule/", {
+            "title": "Invalid timezone service",
+            "scheduled_for": (timezone.now() + timedelta(days=1)).isoformat(),
+            "schedule_timezone": "Mars/Olympus",
+        }, format="json")
+        self.assertEqual(invalid_timezone.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("schedule_timezone", invalid_timezone.data)
+
+        scheduled = self.client.post("/api/v1/streams/schedule/", {
+            "title": "Upcoming service",
+            "scheduled_for": (timezone.now() + timedelta(days=1)).isoformat(),
+        }, format="json")
+        self.assertEqual(scheduled.status_code, status.HTTP_201_CREATED)
+
+        past_update = self.client.patch(
+            f"/api/v1/streams/{scheduled.data['id']}/reschedule/",
+            {"scheduled_for": (timezone.now() - timedelta(minutes=1)).isoformat()},
+            format="json",
+        )
+        self.assertEqual(past_update.status_code, status.HTTP_400_BAD_REQUEST)
+
+        updated_time = timezone.now() + timedelta(days=3)
+        updated = self.client.patch(
+            f"/api/v1/streams/{scheduled.data['id']}/reschedule/",
+            {"title": "Updated service", "scheduled_for": updated_time.isoformat()},
+            format="json",
+        )
+
+        self.assertEqual(updated.status_code, status.HTTP_200_OK)
+        self.assertEqual(updated.data["title"], "Updated service")
+        self.assertEqual(LiveStream.objects.get(id=scheduled.data["id"]).scheduled_for, updated_time)
+
+    def test_only_owner_can_reschedule_broadcast(self):
+        host = User.objects.create_user(username="schedule-owner", email="schedule-owner@example.com", password="StrongPass123!")
+        other_user = User.objects.create_user(username="schedule-other", email="schedule-other@example.com", password="StrongPass123!")
+        stream = LiveStream.objects.create(
+            created_by=host,
+            title="Owned service",
+            scheduled_for=timezone.now() + timedelta(days=1),
+        )
+        self.client.force_authenticate(user=other_user)
+
+        response = self.client.patch(
+            f"/api/v1/streams/{stream.id}/reschedule/",
+            {"title": "Hijacked service"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        stream.refresh_from_db()
+        self.assertEqual(stream.title, "Owned service")
+
     def test_member_can_create_churchless_live_visible_to_other_users(self):
         host = User.objects.create_user(username="live-host", email="host@example.com", password="StrongPass123!")
         viewer = User.objects.create_user(username="live-viewer", email="viewer@example.com", password="StrongPass123!")

@@ -47,7 +47,7 @@ from .permissions import IsPastorOwnerOrReadOnly
 from .verification import email_verification_token_generator, send_email_verification
 from .serializers import (
     AudioSpaceSerializer, ChurchEventSerializer, ChurchSerializer, CommunityCommentSerializer, CommunityPostSerializer, DonationCheckoutSerializer, DonationSerializer,
-    FeedbackSubmissionSerializer, GivingFundSerializer, LiveStreamChatMessageSerializer, LiveStreamSerializer, PaymentGatewayCheckoutSerializer, PayoutAccountSerializer,
+    FeedbackSubmissionSerializer, GivingFundSerializer, LiveStreamChatMessageSerializer, LiveStreamScheduleSerializer, LiveStreamSerializer, PaymentGatewayCheckoutSerializer, PayoutAccountSerializer,
     OnboardingSerializer, PrayerCommentSerializer, PrayerRequestSerializer, SavedSermonSerializer, ChangePasswordSerializer,
     GospreadTokenSerializer, PasswordResetConfirmSerializer, PasswordResetRequestSerializer,
     PlaybackHeartbeatSerializer, PublicUserProfileSerializer, ScriptureSerializer, SermonSerializer, SermonShortSerializer,
@@ -1786,6 +1786,42 @@ class LiveStreamViewSet(viewsets.ModelViewSet):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("You can only create streams for your own church.")
         serializer.save(created_by=self.request.user)
+
+    def _validate_schedule_time(self, serializer):
+        scheduled_for = serializer.validated_data.get(
+            "scheduled_for",
+            getattr(serializer.instance, "scheduled_for", None),
+        )
+        if scheduled_for is None or scheduled_for <= timezone.now():
+            raise ValidationError({"scheduled_for": "Choose a future broadcast time."})
+
+    @action(detail=False, methods=["post"])
+    def schedule(self, request):
+        serializer = LiveStreamScheduleSerializer(data=request.data, context=self.get_serializer_context())
+        serializer.is_valid(raise_exception=True)
+        self._validate_schedule_time(serializer)
+        stream = serializer.save(
+            created_by=request.user,
+            status=LiveStream.Status.SCHEDULED,
+            stream_type=LiveStream.StreamType.VIDEO,
+        )
+        return Response(self.get_serializer(stream).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["patch"])
+    def reschedule(self, request, pk=None):
+        stream = self.get_object()
+        if stream.status != LiveStream.Status.SCHEDULED:
+            raise ValidationError({"status": "Only scheduled broadcasts can be edited."})
+        serializer = LiveStreamScheduleSerializer(
+            stream,
+            data=request.data,
+            partial=True,
+            context=self.get_serializer_context(),
+        )
+        serializer.is_valid(raise_exception=True)
+        self._validate_schedule_time(serializer)
+        stream = serializer.save()
+        return Response(self.get_serializer(stream).data)
 
     @action(detail=False, methods=["post"], permission_classes=[permissions.IsAuthenticated])
     def start(self, request):

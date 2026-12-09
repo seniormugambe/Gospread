@@ -31,6 +31,7 @@ import { VideoStream, AudioTrack } from '../data/gospelData';
 import { GivingTarget } from './GivingModal';
 import SpiritualMomentumRankings from './SpiritualMomentumRankings';
 import { djangoApi, DirectoryEntryApi } from '../services/djangoApi';
+import type { UserSession } from './AuthModal';
 
 export type MinistryCategory = 'all' | 'churches' | 'artistes' | 'creators';
 
@@ -102,6 +103,7 @@ interface DiscoverMinistriesHubProps {
   allAudio: AudioTrack[];
   streakDays?: number;
   praiseXp?: number;
+  currentUser: UserSession;
 }
 
 export default function DiscoverMinistriesHub({
@@ -120,8 +122,9 @@ export default function DiscoverMinistriesHub({
   onPlayAudioTrack,
   allVideos,
   allAudio,
-  streakDays = 7,
-  praiseXp = 1450
+  streakDays = 0,
+  praiseXp = 0,
+  currentUser
 }: DiscoverMinistriesHubProps) {
   const [activeCategory, setActiveCategory] = useState<MinistryCategory>('all');
   const [activeHubView, setActiveHubView] = useState<'directory' | 'rankings'>('directory');
@@ -133,14 +136,15 @@ export default function DiscoverMinistriesHub({
   const [isLoadingDirectory, setIsLoadingDirectory] = useState(true);
 
   useEffect(() => {
-    let isMounted = true;
+    let isCurrentRequest = true;
+    setIsLoadingDirectory(true);
     djangoApi.getDirectory().then(entries => {
-      if (isMounted) setDirectory(entries.map(mapDirectoryEntry));
+      if (isCurrentRequest) setDirectory(entries.map(mapDirectoryEntry));
     }).finally(() => {
-      if (isMounted) setIsLoadingDirectory(false);
+      if (isCurrentRequest) setIsLoadingDirectory(false);
     });
-    return () => { isMounted = false; };
-  }, []);
+    return () => { isCurrentRequest = false; };
+  }, [currentUser.id, currentUser.isLoggedIn]);
 
   // Category Counts
   const totalCount = directory.length;
@@ -315,6 +319,7 @@ export default function DiscoverMinistriesHub({
           onToggleJoinChurch={onToggleJoinChurch}
           streakDays={streakDays}
           praiseXp={praiseXp}
+          currentUser={currentUser}
         />
       ) : (
         <div className="space-y-8">

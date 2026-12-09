@@ -2003,6 +2003,7 @@ export default function App() {
               allAudio={audioQueue}
               streakDays={streakDays}
               praiseXp={praiseXp}
+              currentUser={userSession}
             />
           ) : activeTab === 'create' ? (
             <div className="w-full">

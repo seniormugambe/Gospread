@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { 
   Trophy, 
   Sparkles, 
-  TrendingUp, 
   Users, 
   UserCheck, 
   Clock, 
@@ -14,7 +13,6 @@ import {
   ShieldCheck, 
   Info, 
   ChevronRight, 
-  CheckCircle2, 
   HelpCircle, 
   HeartHandshake, 
   Activity, 
@@ -28,10 +26,12 @@ import {
   Globe,
   Heart,
   LayoutList,
-  LayoutGrid
+  LayoutGrid,
+  User
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { djangoApi, CommunityPostApi } from '../services/djangoApi';
+import type { UserSession } from './AuthModal';
 
 export type RankingCategory = 'users' | 'creators' | 'churches' | 'artistes';
 
@@ -85,6 +85,7 @@ interface SpiritualMomentumRankingsProps {
   onToggleJoinChurch?: (churchName: string) => void;
   streakDays?: number;
   praiseXp?: number;
+  currentUser: UserSession;
 }
 
 export default function SpiritualMomentumRankings({
@@ -92,8 +93,9 @@ export default function SpiritualMomentumRankings({
   onOpenUserProfile,
   joinedChurches = [],
   onToggleJoinChurch,
-  streakDays = 7,
-  praiseXp = 1450
+  streakDays = 0,
+  praiseXp = 0,
+  currentUser
 }: SpiritualMomentumRankingsProps) {
   const [activeCategory, setActiveCategory] = useState<RankingCategory>('users');
   const [showFormulaModal, setShowFormulaModal] = useState(false);
@@ -210,25 +212,8 @@ export default function SpiritualMomentumRankings({
     (item.userBadges && item.userBadges.some(b => b.name.toLowerCase().includes(searchQuery.toLowerCase())))
   ).sort((a, b) => b.momentumScore - a.momentumScore);
 
-  const myUserMomentum = {
-    rankName: 'Kingdom Ambassador & Diligent Sower',
-    momentumScore: 96.8,
-    studyHoursThisWeek: 14.5,
-    streakDays: streakDays,
-    praiseXp: praiseXp,
-    currentRankPosition: '#2 in Global Believers Ranking',
-    growthRate: '+34.2% this month',
-    unlockedBadges: [
-      { name: 'Diligent Sower', icon: '🌾', date: 'Active', tier: 'Gold' },
-      { name: 'Faithful Reach', icon: '🌱', date: 'Active', tier: 'Silver' },
-      { name: 'Rising Voice', icon: '✨', date: 'Active', tier: 'Silver' },
-      { name: 'Pillar of Light', icon: '🏛️', date: 'Active', tier: 'Gold' },
-      { name: 'Psalmist Voice', icon: '🎻', date: 'Active', tier: 'Bronze' },
-      { name: '7-Day Overcomer', icon: '🔥', date: 'Active', tier: 'Gold' },
-      { name: 'Amen Warrior', icon: '🙌', date: 'Active', tier: 'Silver' },
-      { name: 'Kingdom Ambassador', icon: '👑', date: 'Active', tier: 'Gold' }
-    ]
-  };
+  const displayName = currentUser.fullName.trim() || currentUser.username.trim();
+  const initials = displayName.slice(0, 1).toUpperCase() || '?';
 
   return (
     <div className="space-y-6">
@@ -275,51 +260,29 @@ export default function SpiritualMomentumRankings({
         </div>
       </div>
 
-      {/* 📊 2. USER'S PERSONAL MOMENTUM METRICS & BADGES CARD */}
+      {/* 📊 2. CURRENT USER MOMENTUM */}
       <div className="p-5 sm:p-6 rounded-3xl bg-slate-900/90 border border-amber-500/30 space-y-4 shadow-xl relative overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
           <div className="flex items-center gap-3.5">
-            <div className="relative">
-              <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-amber-500 to-amber-600 text-slate-950 font-black text-xl flex items-center justify-center shadow-lg shadow-amber-500/20">
-                👑
-              </div>
-              <span className="absolute -bottom-1 -right-1 px-1.5 py-0.2 rounded bg-slate-950 text-amber-400 text-[9px] font-black border border-amber-500/40">
-                #2
-              </span>
+            <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-amber-500 to-amber-600 text-slate-950 font-black text-xl flex items-center justify-center shadow-lg shadow-amber-500/20 overflow-hidden">
+              {currentUser.isLoggedIn && (currentUser.avatarUrl || currentUser.avatar) ? (
+                <img src={currentUser.avatarUrl || currentUser.avatar} alt="" className="w-full h-full object-cover" />
+              ) : currentUser.isLoggedIn ? initials : <User className="w-6 h-6" />}
             </div>
-
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-base font-bold text-white">David Lawson (You)</h3>
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-black uppercase flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                  Qualified for Global Ranking
-                </span>
-              </div>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Grace City Cathedral • <strong className="text-amber-400">{myUserMomentum.currentRankPosition}</strong> ({myUserMomentum.unlockedBadges.length} Badges Earned)
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-white truncate">
+                {currentUser.isLoggedIn ? displayName : 'Your Momentum'}
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5 truncate">
+                {currentUser.isLoggedIn
+                  ? `${currentUser.username ? `@${currentUser.username}` : ''}${currentUser.churchName || currentUser.ministryName ? ` · ${currentUser.churchName || currentUser.ministryName}` : ''}`
+                  : 'Sign in to connect rankings with your profile.'}
               </p>
             </div>
           </div>
-
-          <div className="flex items-center gap-2 font-mono font-bold text-xs self-start sm:self-auto">
-            <span className="text-slate-400">Global Momentum Index:</span>
-            <span className="px-3 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 text-sm font-black shadow-inner">
-              {myUserMomentum.momentumScore} / 100
-            </span>
-          </div>
         </div>
 
-        {/* Breakdown of Metrics */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-          <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
-            <span className="text-slate-400 flex items-center gap-1 text-[10px] font-medium">
-              <Award className="w-3.5 h-3.5 text-amber-400" /> Faith Badges Earned
-            </span>
-            <div className="font-black text-amber-300 text-base">{myUserMomentum.unlockedBadges.length} Unlocked</div>
-            <div className="text-[10px] text-emerald-400 font-mono">Qualifies for Top #2 Rank</div>
-          </div>
-
+        <div className="grid grid-cols-2 gap-3 text-xs">
           <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
             <span className="text-slate-400 flex items-center gap-1 text-[10px] font-medium">
               <Flame className="w-3.5 h-3.5 text-rose-400" /> Grace Streak
@@ -334,41 +297,6 @@ export default function SpiritualMomentumRankings({
             </span>
             <div className="font-black text-cyan-300 text-base">{praiseXp.toLocaleString()} XP</div>
             <div className="text-[10px] text-slate-400 font-mono">Spiritual discipline score</div>
-          </div>
-
-          <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-1">
-            <span className="text-slate-400 flex items-center gap-1 text-[10px] font-medium">
-              <TrendingUp className="w-3.5 h-3.5 text-emerald-400" /> Growth Trajectory
-            </span>
-            <div className="font-black text-emerald-400 text-base">+34.2%</div>
-            <div className="text-[10px] text-slate-400">Monthly momentum</div>
-          </div>
-        </div>
-
-        {/* Behavioral Badges Display */}
-        <div className="pt-2 border-t border-slate-800/80">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-amber-300 font-bold flex items-center gap-1.5">
-              <Award className="w-3.5 h-3.5 text-amber-400" />
-              Your Unlocked Badges in Global Ranking:
-            </span>
-            <span className="text-[10px] text-slate-400 font-mono">
-              8 Active Badges
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
-            {myUserMomentum.unlockedBadges.map((badge, idx) => (
-              <div
-                key={idx}
-                className="px-3 py-1.5 rounded-xl bg-slate-950 border border-amber-500/30 text-xs text-amber-200 font-bold flex items-center gap-1.5 shadow-sm hover:border-amber-400 transition cursor-default"
-                title={`${badge.name} • ${badge.date}`}
-              >
-                <span>{badge.icon}</span>
-                <span>{badge.name}</span>
-                <span className="text-[9px] text-slate-500 font-normal font-mono">({badge.date})</span>
-              </div>
-            ))}
           </div>
         </div>
       </div>

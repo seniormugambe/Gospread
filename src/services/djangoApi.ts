@@ -250,7 +250,31 @@ export interface CreatorSermonApi {
   is_published: boolean;
   is_owner: boolean;
   created_at: string;
+  published_at: string | null;
+  scheduled_for: string | null;
   media_url: string;
+  thumbnail_url: string;
+}
+
+export type LiveStreamScheduleType =
+  | 'live_broadcast'
+  | 'prerecorded_premiere'
+  | 'prayer_summit';
+
+export interface ScheduledLiveStreamApi {
+  id: number;
+  title: string;
+  description: string;
+  host_name: string;
+  speaker_name: string;
+  channel_avatar: string;
+  thumbnail_url: string;
+  schedule_type: LiveStreamScheduleType;
+  scripture_reference: string;
+  schedule_timezone: string;
+  scheduled_for: string;
+  status: 'scheduled' | 'live' | 'ended';
+  is_owner: boolean;
 }
 
 export type CreatorAnalyticsRange = '7d' | '28d' | '90d' | 'all';
@@ -1391,7 +1415,7 @@ class DjangoApiClient {
       videoList.push({
         id: String(s.id),
         title: s.title,
-        speakerOrArtist: s.host_name || s.church_name || 'Ministry Leader',
+        speakerOrArtist: s.speaker_name || s.host_name || s.church_name || 'Ministry Leader',
         churchOrMinistry: s.church_name || s.host_name || 'Gospread Creator',
         channelAvatar: s.channel_avatar || '',
         isOwner: Boolean(s.is_owner),
@@ -1400,10 +1424,20 @@ class DjangoApiClient {
         category: 'Live Worship',
         isLive: s.status === 'live',
         viewersCount: s.viewer_count || 0,
-        viewsText: s.status === 'live' ? `${s.viewer_count || 1} watching now` : 'Recorded Broadcast',
+        viewsText: s.status === 'live'
+          ? `${s.viewer_count || 1} watching now`
+          : s.status === 'scheduled'
+            ? 'Upcoming broadcast'
+            : 'Recorded Broadcast',
         thumbnail: s.thumbnail_url || 'https://images.unsplash.com/photo-1510511459019-5dda7724fd87?auto=format&fit=crop&w=1200&q=80',
         description: s.description || 'Live congregational worship and preaching.',
-        date: s.scheduled_for ? new Date(s.scheduled_for).toLocaleDateString() : 'Today',
+        date: s.scheduled_for
+          ? new Intl.DateTimeFormat(undefined, {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+            timeZone: s.schedule_timezone || undefined,
+          }).format(new Date(s.scheduled_for))
+          : 'Today',
         streamUrl: s.playback_url || s.recording_url,
       });
     }
@@ -1540,6 +1574,47 @@ class DjangoApiClient {
     });
   }
 
+  public async getCreatorScheduledStreams(): Promise<ScheduledLiveStreamApi[]> {
+    const response = await this.request<ScheduledLiveStreamApi[] | { results: ScheduledLiveStreamApi[] }>(
+      '/streams/?status=scheduled',
+    );
+    const streams = Array.isArray(response) ? response : response.results;
+    return streams.filter(stream => stream.is_owner);
+  }
+
+  public async createScheduledLiveStream(schedule: {
+    title: string;
+    description: string;
+    scheduled_for: string;
+    schedule_type: LiveStreamScheduleType;
+    speaker_name: string;
+    scripture_reference: string;
+    schedule_timezone: string;
+  }): Promise<ScheduledLiveStreamApi> {
+    return this.request<ScheduledLiveStreamApi>('/streams/schedule/', {
+      method: 'POST',
+      body: JSON.stringify(schedule),
+    });
+  }
+
+  public async rescheduleLiveStream(
+    streamId: number | string,
+    schedule: Partial<Pick<
+      ScheduledLiveStreamApi,
+      'title' | 'description' | 'scheduled_for' | 'schedule_type' | 'scripture_reference' | 'schedule_timezone'
+      | 'speaker_name'
+    >>,
+  ): Promise<ScheduledLiveStreamApi> {
+    return this.request<ScheduledLiveStreamApi>(
+      `/streams/${encodeURIComponent(String(streamId))}/reschedule/`,
+      { method: 'PATCH', body: JSON.stringify(schedule) },
+    );
+  }
+
+  public async deleteLiveStream(streamId: number | string): Promise<void> {
+    await this.request(`/streams/${encodeURIComponent(String(streamId))}/`, { method: 'DELETE' });
+  }
+
   public async endLiveStream(streamId: string): Promise<void> {
     await this.request(`/streams/${encodeURIComponent(streamId)}/end/`, {
       method: 'POST',
@@ -1561,6 +1636,13 @@ class DjangoApiClient {
 
   public async deleteSermon(id: string): Promise<void> {
     await this.request(`/sermons/${encodeURIComponent(id)}/`, { method: 'DELETE' });
+  }
+
+  public async unscheduleSermon(id: string | number): Promise<CreatorSermonApi> {
+    return this.request<CreatorSermonApi>(`/sermons/${encodeURIComponent(String(id))}/`, {
+      method: 'PATCH',
+      body: JSON.stringify({ scheduled_for: null }),
+    });
   }
 
   public async getCreatorSermons(kind?: CreatorSermonApi['kind']): Promise<CreatorSermonApi[]> {

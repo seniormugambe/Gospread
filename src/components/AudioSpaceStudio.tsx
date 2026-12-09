@@ -874,12 +874,17 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
                         const speaking = speakingParticipants.has(participant.identity);
                         return (
                           <div key={participant.identity} className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-                            <div className={`flex h-12 w-12 items-center justify-center rounded-full border text-sm font-black transition-all duration-200 ${
+                            <div className={`relative flex h-12 w-12 items-center justify-center rounded-full border text-sm font-black transition-all duration-200 ${
                               speaking
                                 ? 'border-emerald-700 bg-emerald-100 text-emerald-950 shadow-[0_0_16px_rgba(52,211,153,0.25)] dark:border-emerald-400 dark:bg-emerald-500/20 dark:text-emerald-100 dark:shadow-[0_0_16px_rgba(52,211,153,0.4)]'
                                 : 'border-slate-300 bg-slate-100 text-slate-700 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300'
                             }`}>
-                              {speaking ? <Mic className="h-4 w-4" /> : participant.name.slice(0, 1).toUpperCase()}
+                              {participant.name.slice(0, 1).toUpperCase()}
+                              {speaking && (
+                                <span aria-label="Speaking" className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-emerald-600 text-white dark:border-[#130a1f] dark:bg-emerald-400 dark:text-slate-950">
+                                  <Mic className="h-2.5 w-2.5" />
+                                </span>
+                              )}
                             </div>
                             <p className="w-full truncate text-[10px] font-semibold text-slate-300">{participant.name}</p>
                             <span className={`text-[9px] font-bold ${speaking ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-400'}`}>

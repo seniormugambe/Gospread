@@ -199,10 +199,9 @@ export interface BroadcastWorkflowState {
   scheduleDate: string;
   scheduleTime: string;
   scheduleTimezone: string;
-  scheduleType: 'Live Broadcast Premiere' | 'Prerecorded Video Premiere' | 'Prayer Summit';
+  scheduleType: 'live_broadcast' | 'prerecorded_premiere' | 'prayer_summit';
   scheduleScripture: string;
   scheduleDescription: string;
-  notifySubscribers: boolean;
 }
 
 export function createInitialBroadcastWorkflowState(ownerName: string): BroadcastWorkflowState {
@@ -238,10 +237,9 @@ export function createInitialBroadcastWorkflowState(ownerName: string): Broadcas
     scheduleSpeaker: ownerName,
     scheduleDate: scheduleDate.toISOString().split('T')[0],
     scheduleTime: '19:00',
-    scheduleTimezone: 'EST (UTC-5)',
-    scheduleType: 'Live Broadcast Premiere',
+    scheduleTimezone: 'Africa/Kampala',
+    scheduleType: 'live_broadcast',
     scheduleScripture: '',
     scheduleDescription: '',
-    notifySubscribers: true,
   };
 }

@@ -27,6 +27,16 @@ services:
         value: "https://gospread.onrender.com"
       - key: MEDIA_ROOT
         value: "/var/data"
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET_NAME
+        sync: false
+      - key: R2_PUBLIC_DOMAIN
+        sync: false
       - key: EMAIL_HOST
         sync: false
       - key: EMAIL_PORT
@@ -88,6 +98,16 @@ services:
       - key: DJANGO_DEBUG
         value: "false"
       - key: DATABASE_URL
+        sync: false
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET_NAME
+        sync: false
+      - key: R2_PUBLIC_DOMAIN
         sync: false
       - key: DJANGO_ALLOWED_HOSTS
         value: "gospread-api.onrender.com,localhost,127.0.0.1"

@@ -184,24 +184,9 @@ SIMPLE_JWT = {
     "BLACKLIST_AFTER_ROTATION": True,
     "UPDATE_LAST_LOGIN": True,
 }
-# Cloudflare R2 media storage for Django.
-# Paste into settings.py (after the existing MEDIA_URL / MEDIA_ROOT lines; keep those, they are
-# still used for the temporary chunk files in views.py).
-#
-# requirements.txt additions:
-#   django-storages[s3]>=1.14
-#   boto3>=1.34
-#
-# Render > Environment variables to add:
-#   R2_ACCOUNT_ID         Cloudflare account ID (R2 overview page)
-#   R2_ACCESS_KEY_ID      from an R2 API token (Object Read & Write, limited to your bucket)
-#   R2_SECRET_ACCESS_KEY  from the same token
-#   R2_BUCKET_NAME        e.g. gospread-media
-#   R2_PUBL
-
-
-
-
+# Optional Cloudflare R2 storage. When all five R2 variables are configured,
+# Django's default storage (including profile-image uploads) uses the bucket.
+# MEDIA_ROOT remains the local staging location for resumable upload chunks.
 R2_BUCKET_NAME = os.environ.get("R2_BUCKET_NAME")
 
 if R2_BUCKET_NAME:

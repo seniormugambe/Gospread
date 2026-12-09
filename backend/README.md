@@ -33,6 +33,18 @@ Refresh tokens rotate automatically and are blacklisted after use. The React cli
 
 Public read endpoints include the health check, random scripture, published ministry content, and church discovery. Account changes, community interactions, prayer actions, saved sermons, watch progress, ministry management, and donation checkout require an authenticated user.
 
+## Cloudflare R2 storage
+
+Profile image uploads are saved through Django's configured file storage, so they use Cloudflare R2 when R2 is enabled. Set all five `R2_*` variables in `backend/.env` for local development or in the Render API and scheduled-publisher environments:
+
+- `R2_ACCOUNT_ID`
+- `R2_ACCESS_KEY_ID`
+- `R2_SECRET_ACCESS_KEY`
+- `R2_BUCKET_NAME`
+- `R2_PUBLIC_DOMAIN` — the public custom domain for the bucket, without a path
+
+Create an R2 API token with object read/write access limited to the bucket. Do not commit credentials. When R2 is not configured, Django falls back to local `MEDIA_ROOT` storage; the backend logs a warning if only some R2 settings are provided. The configured default storage applies to uploaded media as well as profile images.
+
 ## Profile verification
 
 - `GET/POST /api/verification/application/` — view or submit a Ministry, Artiste, or Creator verification application
@@ -80,6 +92,8 @@ Partial chunks are stored under `MEDIA_ROOT/resumable_uploads`; use persistent s
 
 Scheduled sermons remain unpublished until their scheduled time. The Render Blueprint includes a paid Cron service that runs `python manage.py publish_scheduled_sermons` every five minutes; feed requests also publish overdue entries as a fallback. Check Render's current compute pricing before syncing the Cron service, and set its `DATABASE_URL` to the same shared PostgreSQL database used by `gospread-api`. The command exits with an explicit error if `DATABASE_URL` is unset, because its local SQLite database would not publish content for the API service. For local/manual operation, run the command from `backend/` as needed.
 
+Scheduled broadcast events are stored as `LiveStream` records. Authenticated creators can create one with `POST /api/v1/streams/schedule/`, update it with `PATCH /api/v1/streams/{id}/reschedule/`, and cancel it with `DELETE /api/v1/streams/{id}/`. These endpoints require a future `scheduled_for` timestamp and an IANA `schedule_timezone`. Creator Studio combines scheduled broadcast events with scheduled sermon uploads; rescheduling an upload is not the same as starting a live stream. Scheduled broadcast records do not provision an IVS channel, start the broadcast, or send follower notifications. The creator must start the stream separately when it is time to go live.
+
 The Render prototype can start without `DATABASE_URL`; Django then uses SQLite at `backend/db.sqlite3`. Render's default service filesystem is ephemeral, so SQLite data can be lost when the instance is replaced or redeployed and is not suitable for durable accounts. When switching to PostgreSQL, set `DATABASE_URL` in the Render service environment (or link it to a Render database); Django will use it automatically. Database migrations run when the API service starts, not during the build. If the service cannot resolve the database hostname at startup, verify that `DATABASE_URL` uses the current database's internal URL and that the database and API service are in the same Render region.
 
-The Render API blueprint mounts a 20 GB persistent disk at `/var/data` and sets `MEDIA_ROOT` to that path so uploaded profile photos and media remain available after restarts and deploys. This provides room for the 10 GB upload limit, but retained media can use the remaining capacity; expand the disk as the library grows. Render persistent disks require a paid web-service plan. Keep the disk mount path and `MEDIA_ROOT` aligned if either is changed.
+The Render API blueprint mounts a 20 GB persistent disk at `/var/data` and sets `MEDIA_ROOT` to that path for local file-storage fallback and temporary upload data. With R2 configured, uploaded profile images and media use the R2 bucket instead. The disk also provides room for temporary upload chunks; Render persistent disks require a paid web-service plan. Keep the disk mount path and `MEDIA_ROOT` aligned if either is changed.

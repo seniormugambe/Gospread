@@ -2,6 +2,7 @@ import json
 import re
 from pathlib import Path
 from uuid import uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
@@ -226,6 +227,14 @@ class OnboardingSerializer(serializers.Serializer):
             raise serializers.ValidationError({"answers": errors})
         attrs["answers"] = cleaned
         return attrs
+
+
+def _validate_timezone_name(value):
+    try:
+        ZoneInfo(value)
+    except (ValueError, ZoneInfoNotFoundError) as error:
+        raise serializers.ValidationError("Choose a valid IANA timezone.") from error
+    return value
 
 
 class GospreadTokenSerializer(TokenObtainPairSerializer):
@@ -656,7 +665,8 @@ class LiveStreamSerializer(serializers.ModelSerializer):
         fields = (
             "id", "church", "church_name", "channel_avatar", "created_by", "host_name", "is_owner", "title", "description",
             "stream_type", "playback_url", "thumbnail_url", "recording_url", "auto_save_to_library",
-            "quality_label", "is_featured", "status", "scheduled_for", "started_at", "ended_at",
+            "quality_label", "is_featured", "status", "scheduled_for", "schedule_type",
+            "speaker_name", "scripture_reference", "schedule_timezone", "started_at", "ended_at",
             "viewer_count", "created_at",
         )
         read_only_fields = ("id", "created_by", "host_name", "viewer_count", "created_at")
@@ -678,6 +688,26 @@ class LiveStreamSerializer(serializers.ModelSerializer):
         if obj.church:
             return obj.church.owner.avatar_url or obj.church.logo_url
         return ""
+
+    def validate_schedule_timezone(self, value):
+        return _validate_timezone_name(value)
+
+
+class LiveStreamScheduleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = LiveStream
+        fields = (
+            "title",
+            "description",
+            "scheduled_for",
+            "schedule_type",
+            "speaker_name",
+            "scripture_reference",
+            "schedule_timezone",
+        )
+
+    def validate_schedule_timezone(self, value):
+        return _validate_timezone_name(value)
 
 
 class LiveStreamChatMessageSerializer(serializers.ModelSerializer):

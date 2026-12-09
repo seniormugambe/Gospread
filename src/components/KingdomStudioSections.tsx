@@ -53,7 +53,12 @@ import { motion } from 'motion/react';
 import { UserSession } from './AuthModal';
 import { ChurchLocation, SocialLink } from '../data/gospelData';
 import { RecordedStreamData } from './LiveRecordingVODModal';
-import { djangoApi, type CreatorAnalyticsApi, type CreatorAnalyticsRange } from '../services/djangoApi';
+import {
+  djangoApi,
+  type CreatorAnalyticsApi,
+  type CreatorAnalyticsRange,
+  type ScheduledLiveStreamApi,
+} from '../services/djangoApi';
 import { useStudioNavigation } from './creatorStudioState';
 
 interface KingdomStudioSectionsProps {
@@ -79,7 +84,8 @@ interface KingdomStudioSectionsProps {
   onTriggerShort: () => void;
   onTriggerGoLive: () => void;
   onEnterLiveControlRoom: () => void;
-  onTriggerSchedule: () => void;
+  onTriggerSchedule: (schedule?: ScheduledLiveStreamApi) => void;
+  scheduleRefreshKey: number;
   onInspectRecordingVOD: (recording: RecordedStreamData) => void;
   onMediaDeleted?: (id: string) => void;
   theme?: 'light' | 'dark';
@@ -109,6 +115,7 @@ export default function KingdomStudioSections({
   onTriggerGoLive,
   onEnterLiveControlRoom,
   onTriggerSchedule,
+  scheduleRefreshKey,
   onInspectRecordingVOD,
   onMediaDeleted,
   theme = 'dark'
@@ -174,10 +181,12 @@ export default function KingdomStudioSections({
     setSampleScheduled([]);
     setSampleComments([]);
     const loadStudioContent = async () => {
-      const [videos, shorts, streams, posts, sermons] = await Promise.all([
+      const [videos, shorts, scheduledStreams, posts, sermons] = await Promise.all([
         djangoApi.getVideos(),
         djangoApi.getShorts(),
-        djangoApi.getVideos(),
+        currentUser?.isLoggedIn
+          ? djangoApi.getCreatorScheduledStreams()
+          : Promise.resolve([]),
         djangoApi.getCommunityPosts(),
         currentUser?.isLoggedIn
           ? djangoApi.getCreatorSermons()
@@ -209,18 +218,37 @@ export default function KingdomStudioSections({
         likes: short.likesCount || '0',
         shares: '0',
       })));
-      setSampleScheduled(streams.filter(stream => stream.isLive === false && stream.date !== 'Recent').map(stream => ({
-        ...stream,
-        ...(stream.isOwner ? {
-          speakerOrArtist: currentUser?.fullName || currentUser?.username || '',
-          churchOrMinistry: currentUser?.ministryName || currentUser?.churchName || '',
-          channelAvatar: currentUser?.avatarUrl || currentUser?.avatar || '',
-        } : {}),
-        preacher: stream.isOwner
-          ? currentUser?.fullName || currentUser?.username || ''
-          : stream.speakerOrArtist,
-        status: 'Scheduled',
-      })));
+      const scheduledMedia = sermons.filter(
+        sermon => sermon.is_owner && !sermon.is_published && Boolean(sermon.scheduled_for),
+      );
+      setSampleScheduled([
+        ...scheduledStreams.map(stream => ({
+          id: String(stream.id),
+          kind: 'stream',
+          title: stream.title,
+          thumbnail: stream.thumbnail_url || '',
+          date: new Intl.DateTimeFormat(undefined, {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+            timeZone: stream.schedule_timezone,
+          }).format(new Date(stream.scheduled_for)),
+          status: 'Scheduled broadcast',
+          isOwner: stream.is_owner,
+          schedule: stream,
+        })),
+        ...scheduledMedia.map(sermon => ({
+          id: String(sermon.id),
+          kind: 'sermon',
+          title: sermon.title,
+          thumbnail: sermon.thumbnail_url || '',
+          date: sermon.scheduled_for
+            ? new Date(sermon.scheduled_for).toLocaleString()
+            : '',
+          status: `Scheduled ${sermon.kind === 'audio' ? 'audio' : 'video'}`,
+          isOwner: sermon.is_owner,
+          mediaKind: sermon.kind,
+        })),
+      ]);
       setSampleComments(posts.flatMap(post => post.comments.map(comment => ({
         id: String(comment.id),
         user: comment.author_name,
@@ -233,7 +261,7 @@ export default function KingdomStudioSections({
         replyText: '',
       }))));
       setSampleDrafts(sermons
-        .filter(sermon => sermon.is_owner && !sermon.is_published)
+        .filter(sermon => sermon.is_owner && !sermon.is_published && !sermon.scheduled_for)
         .map(sermon => ({
           id: String(sermon.id),
           title: sermon.title,
@@ -259,7 +287,7 @@ export default function KingdomStudioSections({
       }
     });
     return () => { active = false; };
-  }, [contentLoadAttempt,
+  }, [contentLoadAttempt, scheduleRefreshKey,
     currentUser?.id,
     currentUser?.isLoggedIn,
     currentUser?.token,
@@ -291,7 +319,7 @@ export default function KingdomStudioSections({
   const [newPrayerInput, setNewPrayerInput] = useState('');
   const [isAddingPrayer, setIsAddingPrayer] = useState(false);
 
-  const [pendingDelete, setPendingDelete] = useState<{ kind: 'video' | 'short'; id: string; title: string } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ kind: 'video' | 'short' | 'stream' | 'sermon'; id: string; title: string } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
@@ -304,11 +332,23 @@ export default function KingdomStudioSections({
         await djangoApi.deleteSermon(pendingDelete.id);
         setSampleVideos(prev => prev.filter(v => v.id !== pendingDelete.id));
         setSampleScheduled(prev => prev.filter(v => v.id !== pendingDelete.id));
+      } else if (pendingDelete.kind === 'stream') {
+        await djangoApi.deleteLiveStream(pendingDelete.id);
+        setSampleScheduled(prev => prev.filter(item => item.kind !== 'stream' || item.id !== pendingDelete.id));
+      } else if (pendingDelete.kind === 'sermon') {
+        await djangoApi.unscheduleSermon(pendingDelete.id);
+        setSampleScheduled(prev => prev.filter(item => item.kind !== 'sermon' || item.id !== pendingDelete.id));
+        setSampleDrafts(prev => [
+          ...prev,
+          { id: pendingDelete.id, title: pendingDelete.title, size: 'Scheduled media', lastEdited: 'Just now', status: 'Private draft' },
+        ]);
       } else {
         await djangoApi.deleteShort(pendingDelete.id);
         setSampleShorts(prev => prev.filter(v => v.id !== pendingDelete.id));
       }
-      onMediaDeleted?.(pendingDelete.id);
+      if (pendingDelete.kind === 'video' || pendingDelete.kind === 'short') {
+        onMediaDeleted?.(pendingDelete.id);
+      }
       setPendingDelete(null);
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Could not delete this item.');
@@ -675,9 +715,19 @@ export default function KingdomStudioSections({
             <div className="fixed inset-0 z-[300] bg-black/70 flex items-center justify-center p-4" role="dialog" aria-modal="true">
               <div className="w-full max-w-sm rounded-2xl bg-[#161616] border border-slate-700 p-5 space-y-4">
                 <div className="space-y-1.5">
-                  <h4 className="text-sm font-black text-white">Delete this {pendingDelete.kind}?</h4>
+                  <h4 className="text-sm font-black text-white">
+                    {pendingDelete.kind === 'sermon'
+                      ? 'Remove this upload from the schedule?'
+                      : pendingDelete.kind === 'stream'
+                        ? 'Cancel this broadcast?'
+                        : `Delete this ${pendingDelete.kind}?`}
+                  </h4>
                   <p className="text-xs text-slate-400">
-                    "{pendingDelete.title}" and its uploaded files will be permanently removed, along with viewer watch progress and saves. This cannot be undone.
+                    {pendingDelete.kind === 'sermon'
+                      ? `"${pendingDelete.title}" will return to Drafts. Its uploaded media will be kept.`
+                      : pendingDelete.kind === 'stream'
+                        ? `"${pendingDelete.title}" will be removed from your upcoming broadcasts.`
+                        : `"${pendingDelete.title}" and its uploaded files will be permanently removed, along with viewer watch progress and saves. This cannot be undone.`}
                   </p>
                   {deleteError && <p className="text-xs text-red-400 font-semibold">{deleteError}</p>}
                 </div>
@@ -695,7 +745,15 @@ export default function KingdomStudioSections({
                     className="px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>{isDeleting ? 'Deleting…' : 'Delete'}</span>
+                    <span>
+                      {isDeleting
+                        ? 'Saving…'
+                        : pendingDelete.kind === 'sermon'
+                          ? 'Remove schedule'
+                          : pendingDelete.kind === 'stream'
+                            ? 'Cancel broadcast'
+                            : 'Delete'}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -860,6 +918,11 @@ export default function KingdomStudioSections({
           {/* TAB 2.4: SCHEDULED */}
           {contentSubTab === 'scheduled' && (
             <div className="space-y-3">
+              {!isContentLoading && sampleScheduled.length === 0 && (
+                <p className="rounded-2xl border border-slate-800 bg-[#161616] p-5 text-center text-xs text-slate-400">
+                  No scheduled uploads or broadcasts.
+                </p>
+              )}
               {sampleScheduled.map(sch => (
                 <div key={sch.id} className="p-4 rounded-2xl bg-[#161616] border border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
                   <div className="flex items-center gap-3">
@@ -875,18 +938,33 @@ export default function KingdomStudioSections({
                       <span className="text-[10px] text-blue-400 font-bold">{sch.status}</span>
                     </div>
                   </div>
-                  <button
-                    onClick={onTriggerSchedule}
-                    className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs transition cursor-pointer"
-                  >
-                    Edit Premiere
-                  </button>
-                  {sch.isOwner && (
+                  {sch.kind === 'stream' ? (
                     <button
-                      onClick={() => { setDeleteError(''); setPendingDelete({ kind: 'video', id: sch.id, title: sch.title }); }}
+                      onClick={() => onTriggerSchedule(sch.schedule as ScheduledLiveStreamApi)}
+                      className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs transition cursor-pointer"
+                    >
+                      Edit Broadcast
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => {
+                        setDeleteError('');
+                        setPendingDelete({ kind: 'sermon', id: sch.id, title: sch.title });
+                      }}
+                      className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs transition cursor-pointer"
+                    >
+                      Remove Schedule
+                    </button>
+                  )}
+                  {sch.isOwner && sch.kind === 'stream' && (
+                    <button
+                      onClick={() => {
+                        setDeleteError('');
+                        setPendingDelete({ kind: 'stream', id: sch.id, title: sch.title });
+                      }}
                       className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 transition cursor-pointer"
-                      title="Delete"
-                      aria-label={`Delete ${sch.title}`}
+                      title="Cancel scheduled broadcast"
+                      aria-label={`Cancel ${sch.title}`}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

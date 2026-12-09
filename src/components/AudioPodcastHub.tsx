@@ -87,6 +87,10 @@ export default function AudioPodcastHub({
   const audioElementsRef = React.useRef<HTMLAudioElement[]>([]);
   const attachedTrackSidsRef = React.useRef(new Set<string>());
   const isLocalSpeaking = Boolean(listenerRoomRef.current?.localParticipant.isSpeaking);
+  const hostIdentity = activeAudioSpace?.hostId
+    ? `user-${activeAudioSpace.hostId}`
+    : remoteParticipants.find(participant => participant.name === activeAudioSpace?.hostName)?.identity;
+  const isHostSpeaking = Boolean(hostIdentity && speakingParticipants.has(hostIdentity));
 
   const subCategories = ['All', 'Podcast', '24/7 Gospel Radio', 'Audio Sermon', 'Devotional', 'Praise & Worship'];
 
@@ -483,9 +487,17 @@ export default function AudioPodcastHub({
                 </p>
               )}
               <div className="relative">
-                <span className="absolute -inset-3 rounded-full bg-fuchsia-500/20 animate-pulse" />
-                <span className="absolute -inset-6 rounded-full bg-fuchsia-500/10 animate-ping" />
-                <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-full border-4 border-fuchsia-400 bg-slate-900 flex items-center justify-center shadow-2xl overflow-hidden">
+                {isHostSpeaking && (
+                  <>
+                    <span className="absolute -inset-3 rounded-full bg-fuchsia-500/20 animate-pulse" />
+                    <span className="absolute -inset-6 rounded-full bg-fuchsia-500/10 animate-ping" />
+                  </>
+                )}
+                <div className={`relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-4 bg-slate-900 transition-all duration-300 sm:h-28 sm:w-28 ${
+                  isHostSpeaking
+                    ? 'border-fuchsia-400 shadow-[0_0_30px_rgba(217,70,239,0.55)]'
+                    : 'border-slate-700 shadow-none'
+                }`}>
                   <span className="text-3xl font-black text-fuchsia-300">{activeAudioSpace.hostName.slice(0, 1).toUpperCase()}</span>
                 </div>
                 <span className="absolute bottom-0 right-0 px-2 py-0.5 rounded-full bg-fuchsia-500 text-white text-[9px] font-black uppercase shadow">HOST</span>
