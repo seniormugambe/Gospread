@@ -182,8 +182,8 @@ export default function KingdomStudioSections({
     setSampleComments([]);
     const loadStudioContent = async () => {
       const [videos, shorts, scheduledStreams, posts, sermons] = await Promise.all([
-        djangoApi.getVideos(),
-        djangoApi.getShorts(),
+        djangoApi.getVideos(undefined, undefined, undefined, 'home', true),
+        djangoApi.getShorts('newest', true),
         currentUser?.isLoggedIn
           ? djangoApi.getCreatorScheduledStreams()
           : Promise.resolve([]),
@@ -194,26 +194,26 @@ export default function KingdomStudioSections({
       ]);
       if (!active) return;
 
-      setSampleVideos(videos.map(video => ({
+      setSampleVideos(videos.filter(video => video.isOwner).map(video => ({
         ...video,
-        ...(video.isOwner ? {
+        ...{
           speakerOrArtist: currentUser?.fullName || currentUser?.username || '',
           churchOrMinistry: currentUser?.ministryName || currentUser?.churchName || '',
           channelAvatar: currentUser?.avatarUrl || currentUser?.avatar || '',
-        } : {}),
+        },
         visibility: 'Public',
         views: video.viewsText || '0',
         likes: video.likesCount || '0',
         comments: '0',
         scripture: video.bibleVerse || '',
       })));
-      setSampleShorts(shorts.map(short => ({
+      setSampleShorts(shorts.filter(short => short.isOwner).map(short => ({
         ...short,
-        ...(short.isOwner ? {
+        ...{
           speakerOrArtist: currentUser?.fullName || currentUser?.username || '',
           churchOrMinistry: currentUser?.ministryName || currentUser?.churchName || '',
           channelAvatar: currentUser?.avatarUrl || currentUser?.avatar || '',
-        } : {}),
+        },
         views: short.viewsText || '0',
         likes: short.likesCount || '0',
         shares: '0',

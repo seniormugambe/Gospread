@@ -963,6 +963,28 @@ class SermonShortTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         self.assertEqual(response.data["speaker"], "Mary Kamau")
 
+    def test_sermon_speaker_does_not_fall_back_to_email(self):
+        pastor = User.objects.create_user(
+            username="unnamed-pastor@example.com",
+            email="unnamed-pastor@example.com",
+            password="StrongPass123!",
+        )
+        church = Church.objects.create(name="Unnamed Upload Church", slug="unnamed-upload-church", owner=pastor)
+        self.client.force_authenticate(user=pastor)
+
+        file_upload = SimpleUploadedFile("sermon.mp4", b"video-bytes", content_type="video/mp4")
+        response = self.client.post("/api/v1/sermons/", {
+            "church": church.id,
+            "title": "Unnamed sermon",
+            "speaker": "unnamed-pastor@example.com",
+            "kind": "video",
+            "media_file": file_upload,
+            "is_published": True,
+        }, format="multipart")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertEqual(response.data["speaker"], "Gospread Member")
+
     @override_settings(DISCOVERY_ALGORITHM_ENABLED=False)
     def test_audio_upload_is_listed_in_public_audio_catalog_only(self):
         pastor = User.objects.create_user(username="audio-pastor", email="audio@example.com", password="StrongPass123!")
@@ -1077,6 +1099,20 @@ class GospelNuggetCreateTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         short = SermonShort.objects.get(id=response.data["id"])
         self.assertEqual(short.speaker, "Mary Kamau")
+
+    def test_short_speaker_does_not_fall_back_to_email(self):
+        pastor = User.objects.create_user(
+            username="unnamed-nugget@example.com",
+            email="unnamed-nugget@example.com",
+            password="StrongPass123!",
+        )
+        Church.objects.create(name="Unnamed Nugget Church", slug="unnamed-nugget-church", owner=pastor)
+        self.client.force_authenticate(user=pastor)
+
+        response = self.post_short(speaker="unnamed-nugget@example.com")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertEqual(response.data["speaker"], "Gospread Member")
 
     def test_creates_channel_when_user_owns_no_church(self):
         self.client.force_authenticate(user=self.user)

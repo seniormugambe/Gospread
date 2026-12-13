@@ -1391,11 +1391,13 @@ class DjangoApiClient {
     isLive?: boolean,
     search?: string,
     surface: 'home' | 'explore' | 'sermons' | 'following' = 'home',
+    ownerOnly = false,
   ): Promise<VideoStream[]> {
     const params = new URLSearchParams();
     if (category && category !== 'all') params.append('category', category);
     if (search?.trim()) params.append('search', search.trim());
     params.append('surface', surface);
+    if (ownerOnly) params.append('mine', 'true');
 
     const streamsPromise = this.request<any[] | { results: any[] }>(`/streams/${params.toString() ? `?${params.toString()}` : ''}`).catch(() => []);
     const sermonsPromise = this.request<any[] | { results: any[] }>(`/sermons/discover/?${params.toString()}`).catch((error) => {
@@ -1576,7 +1578,7 @@ class DjangoApiClient {
 
   public async getCreatorScheduledStreams(): Promise<ScheduledLiveStreamApi[]> {
     const response = await this.request<ScheduledLiveStreamApi[] | { results: ScheduledLiveStreamApi[] }>(
-      '/streams/?status=scheduled',
+      '/streams/?status=scheduled&mine=true',
     );
     const streams = Array.isArray(response) ? response : response.results;
     return streams.filter(stream => stream.is_owner);
@@ -1647,6 +1649,7 @@ class DjangoApiClient {
 
   public async getCreatorSermons(kind?: CreatorSermonApi['kind']): Promise<CreatorSermonApi[]> {
     const params = new URLSearchParams();
+    params.set('mine', 'true');
     if (kind) params.set('kind', kind);
     const query = params.toString();
     const response = await this.request<CreatorSermonApi[] | { results: CreatorSermonApi[] }>(
@@ -1731,10 +1734,11 @@ class DjangoApiClient {
     await this.request(`/shorts/${encodeURIComponent(id.replace(/^short-/, ''))}/`, { method: 'DELETE' });
   }
 
-  public async getShorts(ordering: 'newest' | 'trending' | 'popular' = 'newest'): Promise<VideoStream[]> {
+  public async getShorts(ordering: 'newest' | 'trending' | 'popular' = 'newest', ownerOnly = false): Promise<VideoStream[]> {
     const orderingParam = ordering === 'trending' ? '-view_count' : ordering === 'popular' ? '-like_count' : '-created_at';
     try {
-      const res = await this.request<any[] | { results: any[] }>(`/shorts/?ordering=${orderingParam}`).catch(() => []);
+      const ownerParam = ownerOnly ? '&mine=true' : '';
+      const res = await this.request<any[] | { results: any[] }>(`/shorts/?ordering=${orderingParam}${ownerParam}`).catch(() => []);
       const items = Array.isArray(res) ? res : (res?.results || []);
       if (items.length > 0) {
         return items.map((short: any) => ({

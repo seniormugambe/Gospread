@@ -119,6 +119,46 @@ type MobileNavigationState = {
 };
 
 const MOBILE_NAVIGATION_STATE_KEY = 'gospreadMobileNavigation';
+const WATCH_HISTORY_STORAGE_KEY = 'gospread_watch_history';
+
+const getWatchHistoryStorageKey = (user: UserSession) => {
+  if (!user.isLoggedIn) return `${WATCH_HISTORY_STORAGE_KEY}:guest`;
+
+  const id = String(user.id ?? '').trim();
+  const username = user.username.trim().toLowerCase();
+  const email = user.email.trim().toLowerCase();
+  const identity = id
+    ? `id:${id}`
+    : username
+      ? `username:${username}`
+      : email
+        ? `email:${email}`
+        : 'authenticated';
+
+  return `${WATCH_HISTORY_STORAGE_KEY}:account:${encodeURIComponent(identity)}`;
+};
+
+const loadWatchHistory = (storageKey: string): WatchHistoryItem[] => {
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((item: any) => Boolean(item && (item.video?.title || item.title)))
+          .map((item: any) => {
+            if (!item.video && item.title) {
+              return { video: item, watchedAt: item.watchedAt || Date.now() };
+            }
+            return item;
+          });
+      }
+    }
+  } catch (e) {
+    console.error('Failed to load watch history:', e);
+  }
+  return [];
+};
 
 const isMobileNavigationTab = (tab: unknown): tab is MobileNavigationState['activeTab'] =>
   tab === 'platform' || tab === 'profile' || tab === 'discover' || tab === 'create' || tab === 'auth';
@@ -420,56 +460,85 @@ export default function App() {
     };
   }, []);
 
-  // 🕒 Watch History State & Local Persistence
-  const [storedWatchHistory, setStoredWatchHistory] = useState<WatchHistoryItem[]>(() => {
+  const [userSession, setUserSession] = useState<UserSession>(() => {
     try {
-      const saved = localStorage.getItem('gospread_watch_history');
+      const saved = localStorage.getItem('gospread_user_session');
       if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed
-            .filter((item: any) => Boolean(item && (item.video?.title || item.title)))
-            .map((item: any) => {
-              if (!item.video && item.title) {
-                return { video: item, watchedAt: item.watchedAt || Date.now() };
-              }
-              return item;
-            });
+        const session = JSON.parse(saved) as UserSession;
+        if (LEGACY_PROFILE_PLACEHOLDERS.has(session.avatarUrl || '') || LEGACY_PROFILE_PLACEHOLDERS.has(session.avatar || '')) {
+          return { ...session, avatarUrl: '', avatar: '' };
         }
+        return session;
       }
     } catch (e) {
-      console.error('Failed to load watch history:', e);
+      console.error(e);
     }
-    return [];
+    return {
+      id: '',
+      username: '',
+      email: '',
+      fullName: '',
+      churchName: '',
+      ministryName: '',
+      avatarUrl: '',
+      isLoggedIn: false,
+      token: ''
+    };
   });
+
+  // 🕒 Watch History State & Local Persistence
+  const watchHistoryStorageKey = getWatchHistoryStorageKey(userSession);
+  const [storedWatchHistory, setStoredWatchHistory] = useState<{
+    storageKey: string;
+    items: WatchHistoryItem[];
+  }>(() => ({
+    storageKey: watchHistoryStorageKey,
+    items: loadWatchHistory(watchHistoryStorageKey),
+  }));
+
+  useEffect(() => {
+    setStoredWatchHistory(current => current.storageKey === watchHistoryStorageKey
+      ? current
+      : {
+          storageKey: watchHistoryStorageKey,
+          items: loadWatchHistory(watchHistoryStorageKey),
+        });
+  }, [watchHistoryStorageKey]);
+
+  const accountWatchHistory = storedWatchHistory.storageKey === watchHistoryStorageKey
+    ? storedWatchHistory.items
+    : [];
 
   // Saved snapshots can outlive their media (old thumbnails, deleted uploads). Once the
   // catalog has loaded, show fresh metadata and hide entries the backend no longer serves.
   const watchHistory = useMemo(() => {
     const catalog = new Map<string, VideoStream>();
     [...shorts, ...videoStreams].forEach(v => catalog.set(String(v.id), v));
-    if (catalog.size === 0) return storedWatchHistory;
-    return storedWatchHistory.flatMap(item => {
+    if (catalog.size === 0) return accountWatchHistory;
+    return accountWatchHistory.flatMap(item => {
       if (!item?.video?.id) return [];
       const fresh = catalog.get(String(item.video.id));
       return fresh ? [{ ...item, video: fresh }] : [];
     });
-  }, [storedWatchHistory, videoStreams, shorts]);
+  }, [accountWatchHistory, videoStreams, shorts]);
 
   const addToWatchHistory = (video: VideoStream) => {
     if (!video?.id) return;
-    setStoredWatchHistory((prev: WatchHistoryItem[]) => {
+    setStoredWatchHistory(previous => {
+      const current = previous.storageKey === watchHistoryStorageKey
+        ? previous.items
+        : loadWatchHistory(watchHistoryStorageKey);
       const videoId = String(video.id);
-      const filtered = prev.filter(item =>
+      const filtered = current.filter(item =>
         Boolean(item?.video?.id && String(item.video.id) !== videoId)
       );
       const updated = [{ video, watchedAt: Date.now() }, ...filtered].slice(0, 30);
       try {
-        localStorage.setItem('gospread_watch_history', JSON.stringify(updated));
+        localStorage.setItem(watchHistoryStorageKey, JSON.stringify(updated));
       } catch (err) {
         console.error(err);
       }
-      return updated;
+      return { storageKey: watchHistoryStorageKey, items: updated };
     });
   };
 
@@ -508,22 +577,25 @@ export default function App() {
   };
 
   const removeFromWatchHistory = (videoId: string) => {
-    setStoredWatchHistory(prev => {
-      const updated = prev.filter(item => Boolean(item && item.video && item.video.id !== videoId));
+    setStoredWatchHistory(previous => {
+      const current = previous.storageKey === watchHistoryStorageKey
+        ? previous.items
+        : loadWatchHistory(watchHistoryStorageKey);
+      const updated = current.filter(item => Boolean(item && item.video && item.video.id !== videoId));
       try {
-        localStorage.setItem('gospread_watch_history', JSON.stringify(updated));
+        localStorage.setItem(watchHistoryStorageKey, JSON.stringify(updated));
       } catch (err) {
         console.error(err);
       }
-      return updated;
+      return { storageKey: watchHistoryStorageKey, items: updated };
     });
   };
 
   const clearWatchHistory = () => {
-    setStoredWatchHistory([]);
-    localStorage.removeItem('gospread_watch_history');
+    setStoredWatchHistory({ storageKey: watchHistoryStorageKey, items: [] });
+    localStorage.removeItem(watchHistoryStorageKey);
   };
-  
+
   // Watch view state & Channel Following state
   const [activeVideo, setActiveVideo] = useState<VideoStream | null>(null);
   const [sharingVideo, setSharingVideo] = useState<VideoStream | null>(null);
@@ -708,31 +780,6 @@ export default function App() {
     setDownloadingVideo(videoToDownload || activeVideo);
     setShowDownloadModal(true);
   };
-  const [userSession, setUserSession] = useState<UserSession>(() => {
-    try {
-      const saved = localStorage.getItem('gospread_user_session');
-      if (saved) {
-        const session = JSON.parse(saved) as UserSession;
-        if (LEGACY_PROFILE_PLACEHOLDERS.has(session.avatarUrl || '') || LEGACY_PROFILE_PLACEHOLDERS.has(session.avatar || '')) {
-          return { ...session, avatarUrl: '', avatar: '' };
-        }
-        return session;
-      }
-    } catch (e) {
-      console.error(e);
-    }
-    return {
-      id: '',
-      username: '',
-      email: '',
-      fullName: '',
-      churchName: '',
-      ministryName: '',
-      avatarUrl: '',
-      isLoggedIn: false,
-      token: ''
-    };
-  });
   useEffect(() => {
     let isMounted = true;
     void djangoApi.getDiscoveryConfig().then((config) => {
@@ -1205,6 +1252,24 @@ export default function App() {
     setHomeNavigationKey(key => key + 1);
   };
 
+  const handleLogout = () => {
+    void djangoApi.logout();
+    setShowAuthModal(false);
+    setUserSession({
+      id: '',
+      username: '',
+      email: '',
+      fullName: '',
+      churchName: '',
+      avatarUrl: '',
+      ministryName: '',
+      isLoggedIn: false,
+      token: '',
+    });
+    localStorage.removeItem('gospread_user_session');
+    handleNavigateHome();
+  };
+
   const handleMobileNavigation = (
     tab: 'platform' | 'profile' | 'discover' | 'create',
     category = selectedCategory,
@@ -1421,20 +1486,7 @@ export default function App() {
               }}
               onOpenAuth={() => setShowAuthModal(true)}
               onOpenAuthPage={handleOpenAuthPage}
-              onLogout={() => {
-                djangoApi.logout();
-                setUserSession({
-                  id: 'guest',
-                  username: 'guest',
-                  email: '',
-                  fullName: '',
-                  churchName: '',
-                  avatarUrl: '',
-                  isLoggedIn: false,
-                  token: ''
-                });
-                localStorage.removeItem('gospread_user_session');
-              }}
+              onLogout={handleLogout}
               theme={theme}
               onToggleTheme={() => setTheme(prev => prev === 'light' ? 'dark' : 'light')}
             />
@@ -1842,18 +1894,7 @@ export default function App() {
                 onLoginSuccess={(newSession) => {
                   setUserSession(newSession);
                 }}
-                onLogout={() => {
-                  djangoApi.logout();
-                  setUserSession({
-                    id: '',
-                    username: '',
-                    email: '',
-                    fullName: '',
-                    churchName: '',
-                    avatarUrl: '',
-                    isLoggedIn: false
-                  });
-                }}
+                onLogout={handleLogout}
                 onNavigateHome={() => {
                   handleNavigateHome();
                 }}
@@ -3016,16 +3057,7 @@ export default function App() {
           setShowAuthModal(false);
           handleNavigateHome();
         }}
-        onLogout={() => {
-          djangoApi.logout();
-          setUserSession({
-            id: '',
-            username: '',
-            email: '',
-            fullName: '',
-            isLoggedIn: false
-          });
-        }}
+        onLogout={handleLogout}
         onOpenFullAuthPage={handleOpenAuthPage}
       />
 

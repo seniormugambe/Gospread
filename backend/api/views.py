@@ -197,16 +197,16 @@ def _resolve_church_for_user(user, church=None):
 
 def _uploader_display_name(user):
     """Return the public display name for uploaded media, never an email address."""
-    return (user.get_full_name().strip() or user.username or "Gospread Member").strip()
+    display_name = user.get_full_name().strip()
+    if display_name and "@" not in display_name:
+        return display_name
+    return "Gospread Member"
 
 
 def _save_sermon_for_user(serializer, user):
     church = _resolve_church_for_user(user, serializer.validated_data.get("church"))
     display_name = _uploader_display_name(user)
-    if display_name != "Gospread Member":
-        serializer.validated_data["speaker"] = display_name
-    elif not serializer.validated_data.get("speaker", "").strip():
-        serializer.validated_data["speaker"] = display_name
+    serializer.validated_data["speaker"] = display_name
 
     if serializer.validated_data.get("is_published", False):
         return serializer.save(church=church, published_at=timezone.now(), scheduled_for=None)
@@ -1405,6 +1405,10 @@ class SermonViewSet(viewsets.ModelViewSet):
             scheduled_for__lte=timezone.now(),
         ).update(is_published=True, published_at=F("scheduled_for"))
         queryset = Sermon.objects.select_related("church__owner").prefetch_related("saved_by")
+        if self.request.query_params.get("mine") == "true":
+            if not self.request.user.is_authenticated:
+                return queryset.none()
+            queryset = queryset.filter(church__owner=self.request.user)
         category = self.request.query_params.get("category")
         if category and category.lower() != "all":
             queryset = queryset.filter(category__iexact=category)
@@ -1743,6 +1747,10 @@ class SermonShortViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = SermonShort.objects.select_related("church__owner", "sermon")
+        if self.request.query_params.get("mine") == "true":
+            if not self.request.user.is_authenticated:
+                return queryset.none()
+            queryset = queryset.filter(church__owner=self.request.user)
         if self.request.user.is_authenticated:
             return queryset.filter(Q(is_published=True) | Q(church__owner=self.request.user)).distinct()
         return queryset.filter(is_published=True)
@@ -1772,6 +1780,10 @@ class LiveStreamViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = super().get_queryset()
+        if self.request.query_params.get("mine") == "true":
+            if not self.request.user.is_authenticated:
+                return queryset.none()
+            queryset = queryset.filter(Q(created_by=self.request.user) | Q(church__owner=self.request.user)).distinct()
         stream_status = self.request.query_params.get("status")
         stream_type = self.request.query_params.get("type")
         if stream_status:

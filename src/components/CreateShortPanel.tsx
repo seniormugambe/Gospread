@@ -265,7 +265,7 @@ export default function CreateShortPanel({ onBack, onPublished, onRequireAuth, i
       );
       const shorts = await djangoApi.getShorts().catch(() => [] as VideoStream[]);
       const mapped = shorts.find((s) => s.id === `short-${created.id}`);
-      if (mapped) onPublished({ ...mapped, speakerOrArtist: fullName.trim() || username });
+      if (mapped) onPublished(mapped);
       setDone(true);
     } catch (err: any) {
       setError(err?.message || 'Could not post your Gospel Nugget. Please try again.');
