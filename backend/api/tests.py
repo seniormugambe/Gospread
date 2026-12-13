@@ -317,6 +317,15 @@ class AuthenticationTests(APITestCase):
         user = User.objects.create_user(
             username="profile-member", email="profile@example.com", password="StrongPass123!",
         )
+        church = Church.objects.create(name="Profile Church", slug="profile-church", owner=user)
+        sermon = Sermon.objects.create(
+            church=church, title="Profile sermon", speaker="Old Speaker",
+            kind=Sermon.Kind.VIDEO, media_url="https://example.com/sermon.mp4",
+        )
+        short = SermonShort.objects.create(
+            church=church, title="Profile short", speaker="Old Speaker",
+            thumbnail_url="https://example.com/short.jpg", is_published=True,
+        )
         self.client.force_authenticate(user)
 
         with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
@@ -340,6 +349,10 @@ class AuthenticationTests(APITestCase):
         self.assertIn("/uploads/avatars/", user.avatar_url)
         self.assertEqual(response.data["avatar_url"], user.avatar_url)
         self.assertEqual(stored_avatar, b"image data")
+        sermon.refresh_from_db()
+        short.refresh_from_db()
+        self.assertEqual(sermon.speaker, "Updated Member")
+        self.assertEqual(short.speaker, "Updated Member")
 
     def test_logout_blacklists_refresh_token(self):
         User.objects.create_user(username="member", email="logout@example.com", password="StrongPass123!")

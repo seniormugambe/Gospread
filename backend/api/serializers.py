@@ -73,7 +73,15 @@ class UserSerializer(serializers.ModelSerializer):
         avatar = validated_data.pop("avatar", None)
         if avatar:
             validated_data["avatar_url"] = store_image_upload(self, avatar, "avatars")
-        return super().update(instance, validated_data)
+        updated = super().update(instance, validated_data)
+
+        display_name = instance.get_full_name().strip()
+        if not display_name or "@" in display_name:
+            display_name = "Gospread Member"
+        for church in instance.owned_churches.all():
+            Sermon.objects.filter(church=church).update(speaker=display_name)
+            SermonShort.objects.filter(church=church).update(speaker=display_name)
+        return updated
 
     def get_church_name(self, user):
         church = user.owned_churches.order_by("created_at").first() or user.followed_churches.order_by("name").first()

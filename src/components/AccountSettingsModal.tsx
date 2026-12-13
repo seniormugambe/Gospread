@@ -216,13 +216,23 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
     setIsSaving(true);
     setSaveError(null);
     let avatarUrl = settings.avatarUrl;
+    let fullName = settings.fullName;
+    let username = settings.username;
     try {
-      if (avatarFile && djangoApi.getAccessToken()) {
-        const profile = await djangoApi.updateMe({ avatar: avatarFile });
+      if (djangoApi.getAccessToken()) {
+        const nameParts = settings.fullName.trim().split(/\s+/).filter(Boolean);
+        const profile = await djangoApi.updateMe({
+          username: settings.username,
+          first_name: nameParts.slice(0, -1).join(' ') || nameParts[0] || '',
+          last_name: nameParts.length > 1 ? nameParts[nameParts.length - 1] : '',
+          avatar: avatarFile,
+        });
         if (profile.avatar_url) avatarUrl = profile.avatar_url;
+        fullName = [profile.first_name, profile.last_name].filter(Boolean).join(' ') || profile.username || settings.fullName;
+        username = profile.username || settings.username;
         setAvatarFile(null);
       }
-      const nextSettings = { ...settings, avatarUrl };
+      const nextSettings = { ...settings, fullName, username, avatarUrl };
       setSettings(nextSettings);
       localStorage.setItem('gospread_user_settings', JSON.stringify(nextSettings));
       onUpdateUserSession({
