@@ -50,6 +50,7 @@ def validate_image_upload(value):
 
 class UserSerializer(serializers.ModelSerializer):
     church_name = serializers.SerializerMethodField()
+    church_name_update = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=180)
     creator_type = serializers.SerializerMethodField()
     onboarding_completed = serializers.SerializerMethodField()
     onboarding_track = serializers.SerializerMethodField()
@@ -61,7 +62,7 @@ class UserSerializer(serializers.ModelSerializer):
         fields = (
             "id", "email", "username", "first_name", "last_name", "avatar_url", "avatar",
             "bio", "role", "creator_type", "praise_xp", "streak_days", "last_checkin_date",
-            "total_study_minutes", "church_name", "onboarding_completed", "onboarding_track",
+            "total_study_minutes", "church_name", "church_name_update", "onboarding_completed", "onboarding_track",
             "email_verified",
         )
         read_only_fields = ("id", "email", "praise_xp", "streak_days", "last_checkin_date", "total_study_minutes")
@@ -71,6 +72,7 @@ class UserSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         avatar = validated_data.pop("avatar", None)
+        church_name_update = validated_data.pop("church_name_update", None)
         if avatar:
             validated_data["avatar_url"] = store_image_upload(self, avatar, "avatars")
         updated = super().update(instance, validated_data)
@@ -79,8 +81,31 @@ class UserSerializer(serializers.ModelSerializer):
         if not display_name or "@" in display_name:
             display_name = "Gospread Member"
         for church in instance.owned_churches.all():
+            if church_name_update is not None:
+                new_name = church_name_update.strip()
+                if new_name:
+                    if church.name != new_name:
+                        base_slug = slugify(new_name) or "church"
+                        next_slug = base_slug
+                        suffix = 1
+                        while Church.objects.filter(slug=next_slug).exclude(pk=church.pk).exists():
+                            suffix += 1
+                            next_slug = f"{base_slug}-{suffix}"
+                        church.slug = next_slug
+                    church.name = new_name
+                    church.save(update_fields=("name", "slug"))
             Sermon.objects.filter(church=church).update(speaker=display_name)
             SermonShort.objects.filter(church=church).update(speaker=display_name)
+            LiveStream.objects.filter(created_by=instance, church=church).update(speaker_name=display_name)
+            LiveStream.objects.filter(created_by=instance).exclude(church=church).update(speaker_name=display_name)
+            Donation.objects.filter(donor=instance, church=church).update(donor_name=display_name)
+        AudioSpace.objects.filter(host=instance).update(
+            ministry_name=(
+                instance.owned_churches.order_by("created_at").values_list("name", flat=True).first()
+                or display_name
+            )
+        )
+        Donation.objects.filter(donor=instance).update(donor_name=display_name)
         return updated
 
     def get_church_name(self, user):

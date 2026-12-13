@@ -1966,10 +1966,20 @@ export default function App() {
                     };
                     const refreshedAvatar = updated.avatar_url || '';
                     setVideoStreams((previous) => previous.map((video) =>
-                      video.isOwner ? { ...video, channelAvatar: refreshedAvatar } : video
+                      video.isOwner ? {
+                        ...video,
+                        speakerOrArtist: persistedProfile.fullName || updated.username || video.speakerOrArtist,
+                        churchOrMinistry: updated.church_name || userSession.churchName || video.churchOrMinistry,
+                        channelAvatar: refreshedAvatar,
+                      } : video
                     ));
                     setShorts((previous) => previous.map((video) =>
-                      video.isOwner ? { ...video, channelAvatar: refreshedAvatar } : video
+                      video.isOwner ? {
+                        ...video,
+                        speakerOrArtist: persistedProfile.fullName || updated.username || video.speakerOrArtist,
+                        churchOrMinistry: updated.church_name || userSession.churchName || video.churchOrMinistry,
+                        channelAvatar: refreshedAvatar,
+                      } : video
                     ));
                     setActiveVideo((previous) => previous?.isOwner
                       ? { ...previous, channelAvatar: refreshedAvatar }
@@ -3040,7 +3050,27 @@ export default function App() {
         isOpen={showSettingsModal}
         onClose={() => setShowSettingsModal(false)}
         userSession={userSession}
-        onUpdateUserSession={(newSession) => setUserSession(prev => ({ ...prev, ...newSession }))}
+        onUpdateUserSession={(newSession) => setUserSession(prev => {
+          const next = { ...prev, ...newSession };
+          try {
+            localStorage.setItem('gospread_user_session', JSON.stringify(next));
+          } catch (error) {
+            console.error('Could not persist updated user session:', error);
+          }
+          setVideoStreams(current => current.map(video => video.isOwner ? {
+            ...video,
+            speakerOrArtist: next.fullName || next.username || video.speakerOrArtist,
+            churchOrMinistry: next.churchName || next.ministryName || video.churchOrMinistry,
+            channelAvatar: next.avatarUrl || next.avatar || video.channelAvatar,
+          } : video));
+          setShorts(current => current.map(short => short.isOwner ? {
+            ...short,
+            speakerOrArtist: next.fullName || next.username || short.speakerOrArtist,
+            churchOrMinistry: next.churchName || next.ministryName || short.churchOrMinistry,
+            channelAvatar: next.avatarUrl || next.avatar || short.channelAvatar,
+          } : short));
+          return next;
+        })}
         streakDays={streakDays}
         praiseXp={praiseXp}
         theme={theme}

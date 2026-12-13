@@ -968,6 +968,8 @@ class DjangoApiClient {
     first_name?: string;
     last_name?: string;
     bio?: string;
+    role?: 'believer' | 'creator' | 'pastor' | 'artiste';
+    church_name_update?: string;
   }): Promise<UserProfileData> {
     const form = new FormData();
     Object.entries(payload).forEach(([key, value]) => {

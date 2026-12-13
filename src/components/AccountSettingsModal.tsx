@@ -218,27 +218,42 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
     let avatarUrl = settings.avatarUrl;
     let fullName = settings.fullName;
     let username = settings.username;
+    let bio = settings.bio;
+    let homeChurch = settings.homeChurch;
     try {
       if (djangoApi.getAccessToken()) {
         const nameParts = settings.fullName.trim().split(/\s+/).filter(Boolean);
+        const role = settings.callingRole === 'Pastor / Church Leader'
+          ? 'pastor'
+          : settings.callingRole === 'Worship Leader / Psalmist'
+            ? 'artiste'
+            : settings.callingRole === 'Gospel Media & Audio Tech' || settings.callingRole === 'Evangelist / Missionary'
+              ? 'creator'
+              : 'believer';
         const profile = await djangoApi.updateMe({
           username: settings.username,
           first_name: nameParts.slice(0, -1).join(' ') || nameParts[0] || '',
           last_name: nameParts.length > 1 ? nameParts[nameParts.length - 1] : '',
+          bio: settings.bio,
+          role,
+          church_name_update: settings.homeChurch.trim(),
           avatar: avatarFile,
         });
         if (profile.avatar_url) avatarUrl = profile.avatar_url;
         fullName = [profile.first_name, profile.last_name].filter(Boolean).join(' ') || profile.username || settings.fullName;
         username = profile.username || settings.username;
+        bio = profile.bio || '';
+        homeChurch = profile.church_name || settings.homeChurch;
         setAvatarFile(null);
       }
-      const nextSettings = { ...settings, fullName, username, avatarUrl };
+      const nextSettings = { ...settings, fullName, username, bio, homeChurch, avatarUrl };
       setSettings(nextSettings);
       localStorage.setItem('gospread_user_settings', JSON.stringify(nextSettings));
       onUpdateUserSession({
         fullName: nextSettings.fullName,
         username: nextSettings.username,
         email: nextSettings.email,
+        bio: nextSettings.bio,
         churchName: nextSettings.homeChurch,
         avatarUrl,
       });
@@ -434,7 +449,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                   <input
                     type="email"
                     value={settings.email}
-                    onChange={(e) => setSettings({ ...settings, email: e.target.value })}
+                    readOnly
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-400"
                     placeholder="david.lawson@gospread.org"
                   />

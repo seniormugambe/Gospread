@@ -334,6 +334,7 @@ class AuthenticationTests(APITestCase):
                 "first_name": "Updated",
                 "last_name": "Member",
                 "bio": "A new profile bio",
+                "church_name_update": "Renamed Community",
                 "avatar": SimpleUploadedFile("avatar.png", b"image data", content_type="image/png"),
             }, format="multipart")
             avatar_path = urlparse(response.data["avatar_url"]).path.removeprefix("/media/")
@@ -349,6 +350,9 @@ class AuthenticationTests(APITestCase):
         self.assertIn("/uploads/avatars/", user.avatar_url)
         self.assertEqual(response.data["avatar_url"], user.avatar_url)
         self.assertEqual(stored_avatar, b"image data")
+        church.refresh_from_db()
+        self.assertEqual(church.name, "Renamed Community")
+        self.assertEqual(response.data["church_name"], "Renamed Community")
         sermon.refresh_from_db()
         short.refresh_from_db()
         self.assertEqual(sermon.speaker, "Updated Member")
