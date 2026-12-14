@@ -35,7 +35,7 @@ Public read endpoints include the health check, random scripture, published mini
 
 ## Cloudflare R2 storage
 
-Profile image uploads are saved through Django's configured file storage, so they use Cloudflare R2 when R2 is enabled. Set all five `R2_*` variables in `backend/.env` for local development or in the Render API and scheduled-publisher environments:
+Audio recordings, cover images, and profile image uploads are saved through Django's configured file storage, so they use Cloudflare R2 when R2 is enabled. Set all five `R2_*` variables in `backend/.env` for local development or in the Render API and scheduled-publisher environments:
 
 - `R2_ACCOUNT_ID`
 - `R2_ACCESS_KEY_ID`
@@ -43,7 +43,9 @@ Profile image uploads are saved through Django's configured file storage, so the
 - `R2_BUCKET_NAME`
 - `R2_PUBLIC_DOMAIN` — the public custom domain for the bucket, without a path
 
-Create an R2 API token with object read/write access limited to the bucket. Do not commit credentials. When R2 is not configured, Django falls back to local `MEDIA_ROOT` storage; the backend logs a warning if only some R2 settings are provided. The configured default storage applies to uploaded media as well as profile images.
+Create an R2 API token with object read/write access limited to the bucket. Do not commit credentials. Local development falls back to `MEDIA_ROOT` storage when R2 is not configured. Render requires all five variables at startup to prevent hosted media uploads from silently using local disk. The configured default storage applies to uploaded media as well as profile images.
+
+Published audio recordings with the `24/7 Gospel Radio` category appear in the Audio Podcast Hub's 24/7 Gospel Radio category. A recording remains hidden from the public catalog until it is published with public visibility.
 
 ## Profile verification
 

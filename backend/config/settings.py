@@ -4,6 +4,7 @@ import os
 
 import dj_database_url
 from dotenv import load_dotenv
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
@@ -188,14 +189,27 @@ SIMPLE_JWT = {
 # Django's default storage (including profile-image uploads) uses the bucket.
 # MEDIA_ROOT remains the local staging location for resumable upload chunks.
 R2_BUCKET_NAME = os.environ.get("R2_BUCKET_NAME")
+r2_account = os.environ.get("R2_ACCOUNT_ID")
+r2_key = os.environ.get("R2_ACCESS_KEY_ID")
+r2_secret = os.environ.get("R2_SECRET_ACCESS_KEY")
+r2_domain = os.environ.get("R2_PUBLIC_DOMAIN")
+r2_missing = [
+    name for name, value in (
+        ("R2_BUCKET_NAME", R2_BUCKET_NAME),
+        ("R2_ACCOUNT_ID", r2_account),
+        ("R2_ACCESS_KEY_ID", r2_key),
+        ("R2_SECRET_ACCESS_KEY", r2_secret),
+        ("R2_PUBLIC_DOMAIN", r2_domain),
+    ) if not value
+]
+
+if os.getenv("RENDER") and r2_missing:
+    raise ImproperlyConfigured(
+        "Cloudflare R2 must be fully configured for hosted media uploads. "
+        f"Missing: {', '.join(r2_missing)}."
+    )
 
 if R2_BUCKET_NAME:
-    # R2 requires all variables to be set together. If any are missing, fall back to local storage.
-    r2_account = os.environ.get("R2_ACCOUNT_ID")
-    r2_key = os.environ.get("R2_ACCESS_KEY_ID")
-    r2_secret = os.environ.get("R2_SECRET_ACCESS_KEY")
-    r2_domain = os.environ.get("R2_PUBLIC_DOMAIN")
-    
     if all([r2_account, r2_key, r2_secret, r2_domain]):
         AWS_ACCESS_KEY_ID = r2_key
         AWS_SECRET_ACCESS_KEY = r2_secret

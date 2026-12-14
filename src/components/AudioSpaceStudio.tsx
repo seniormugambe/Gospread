@@ -1,7 +1,7 @@
 import React, { FormEvent, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Circle, Clock, Loader2, Mic, Mic2, Share2, Square, Users, AlertTriangle, Radio, Signal, Headphones, Waves } from 'lucide-react';
 import { UserSession } from './AuthModal';
-import { Room, RoomEvent, RemoteTrack, Track } from 'livekit-client';
+import { Room, RoomEvent, RemoteTrack, Track, ParticipantEvent } from 'livekit-client';
 import { djangoApi } from '../services/djangoApi';
 import { INVITE_CALL_TO_ACTION, buildShareUrl } from '../lib/invites';
 import AudioSpaceRoomTools from './AudioSpaceRoomTools';
@@ -34,6 +34,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [listenerCount, setListenerCount] = useState(0);
   const [speakingParticipants, setSpeakingParticipants] = useState<Set<string>>(new Set());
+  const [isLocalSpeaking, setIsLocalSpeaking] = useState(false);
   const [remoteParticipants, setRemoteParticipants] = useState<{ identity: string; name: string }[]>([]);
   const [error, setError] = useState('');
   const [inviteCopied, setInviteCopied] = useState(false);
@@ -45,6 +46,8 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
   const [recordingTitle, setRecordingTitle] = useState('');
   const [recordingDescription, setRecordingDescription] = useState('');
   const [recordingSpeaker, setRecordingSpeaker] = useState('');
+  const [recordingBackgroundImage, setRecordingBackgroundImage] = useState<File | null>(null);
+  const [recordingBackgroundImagePreviewUrl, setRecordingBackgroundImagePreviewUrl] = useState('');
   const [isAudioBlocked, setIsAudioBlocked] = useState(false);
   const [showQuitConfirm, setShowQuitConfirm] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -72,8 +75,19 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
     return () => URL.revokeObjectURL(previewUrl);
   }, [pendingRecording]);
 
+  useEffect(() => {
+    if (!recordingBackgroundImage) {
+      setRecordingBackgroundImagePreviewUrl('');
+      return;
+    }
+    const previewUrl = URL.createObjectURL(recordingBackgroundImage);
+    setRecordingBackgroundImagePreviewUrl(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [recordingBackgroundImage]);
+
   const syncListenerCount = (room: Room) => {
     setListenerCount(room.remoteParticipants.size);
+    setIsLocalSpeaking(room.localParticipant.isSpeaking);
     setSpeakingParticipants(new Set(room.activeSpeakers.map(participant => participant.identity)));
     setRemoteParticipants(Array.from(room.remoteParticipants.values(), participant => ({
       identity: participant.identity,
@@ -187,6 +201,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
         const tokenData = await djangoApi.createAudioSpaceToken(activeAudioSpace.roomName, true);
         const room = new Room();
         roomRef.current = room;
+        room.localParticipant.on(ParticipantEvent.IsSpeakingChanged, setIsLocalSpeaking);
         room.on(RoomEvent.Connected, () => {
           setIsConnected(true);
           setIsReconnecting(false);
@@ -214,6 +229,8 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
           setIsConnected(false);
           setIsReconnecting(false);
           setListenerCount(0);
+          setIsLocalSpeaking(false);
+          setSpeakingParticipants(new Set());
           setError('The live connection was lost. Rejoin from the Audio Space when it is available.');
           clearRemoteAudio();
         });
@@ -272,6 +289,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
       });
       const room = new Room();
       roomRef.current = room;
+      room.localParticipant.on(ParticipantEvent.IsSpeakingChanged, setIsLocalSpeaking);
       room.on(RoomEvent.Connected, () => {
         setIsConnected(true);
         setIsReconnecting(false);
@@ -299,6 +317,8 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
         setIsConnected(false);
         setIsReconnecting(false);
         setListenerCount(0);
+        setIsLocalSpeaking(false);
+        setSpeakingParticipants(new Set());
         setError('The live connection was lost. Start or rejoin the Audio Space when it is available.');
         clearRemoteAudio();
       });
@@ -376,6 +396,8 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
     setIsLive(false);
     setIsConnected(false);
     setListenerCount(0);
+    setIsLocalSpeaking(false);
+    setSpeakingParticipants(new Set());
     setElapsedSeconds(0);
     setShowQuitConfirm(false);
     onSpaceChange?.(null, roomName);
@@ -462,6 +484,17 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
       const file = new File([blob], `${recordingTitle.trim() || 'Audio Space recording'}.${extension}`, {
         type: blob.type || `audio/${extension}`,
       });
+      const thumbnailUrl = recordingBackgroundImage
+        ? await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              if (typeof reader.result === 'string') resolve(reader.result);
+              else reject(new Error('Could not read the selected background image.'));
+            };
+            reader.onerror = () => reject(reader.error || new Error('Could not read the selected background image.'));
+            reader.readAsDataURL(recordingBackgroundImage);
+          })
+        : undefined;
       await djangoApi.createSermon({
         title: recordingTitle.trim(),
         speaker: recordingSpeaker.trim() || currentUser.fullName || currentUser.username || 'Host',
@@ -474,8 +507,10 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
         visibility: 'private',
         audience: 'all_ages',
         media_file: file,
+        thumbnail_url: thumbnailUrl,
       });
       setPendingRecording(null);
+      setRecordingBackgroundImage(null);
       setRecordingSaved(true);
       window.setTimeout(() => setRecordingSaved(false), 4000);
     } catch (saveError) {
@@ -490,6 +525,21 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
     setRecordingTitle('');
     setRecordingDescription('');
     setRecordingSpeaker('');
+    setRecordingBackgroundImage(null);
+    setError('');
+  };
+
+  const selectRecordingBackgroundImage = (image: File | undefined) => {
+    if (!image) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(image.type)) {
+      setError('Choose a JPG, PNG, or WebP background image.');
+      return;
+    }
+    if (image.size > 5 * 1024 * 1024) {
+      setError('The background image must be no larger than 5 MB.');
+      return;
+    }
+    setRecordingBackgroundImage(image);
     setError('');
   };
 
@@ -583,7 +633,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
 
   const hostDisplayName = activeAudioSpace?.hostName || currentUser?.fullName || currentUser?.username || 'Host';
   const hostInitial = hostDisplayName.slice(0, 1).toUpperCase();
-  const isSpeakingNow = Boolean(roomRef.current?.localParticipant.isSpeaking);
+  const isSpeakingNow = isLocalSpeaking;
 
   return (
     <>
@@ -639,6 +689,30 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
                 onChange={event => setRecordingDescription(event.target.value)}
                 className="w-full resize-y rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-400"
               />
+            </label>
+            <label className="block space-y-1.5 text-xs font-bold text-slate-300">
+              Background image (optional)
+              <span className="block text-[11px] font-normal text-slate-400">
+                This image will appear as the recording cover. JPG, PNG, or WebP up to 5 MB.
+              </span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                aria-label="Choose a background image for the recording"
+                onChange={event => {
+                  const image = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  selectRecordingBackgroundImage(image);
+                }}
+                className="block w-full text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-fuchsia-500/15 file:px-3 file:py-2 file:text-xs file:font-bold file:text-fuchsia-200 hover:file:bg-fuchsia-500/25"
+              />
+              {recordingBackgroundImagePreviewUrl && (
+                <img
+                  src={recordingBackgroundImagePreviewUrl}
+                  alt="Selected recording background"
+                  className="aspect-video w-full rounded-xl border border-white/10 object-cover"
+                />
+              )}
             </label>
             {error && (
               <p role="alert" className="rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-xs font-semibold text-red-300">

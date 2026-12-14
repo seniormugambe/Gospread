@@ -1015,12 +1015,17 @@ class SermonShortTests(APITestCase):
             "title": "Uploaded audio sermon",
             "speaker": "Pastor Audio",
             "kind": "audio",
+            "category": "24/7 Gospel Radio",
             "media_file": audio_upload,
+            "thumbnail_file": SimpleUploadedFile("cover.jpg", b"cover-bytes", content_type="image/jpeg"),
             "is_published": True,
         }, format="multipart")
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data["kind"], "audio")
+        self.assertEqual(response.data["category"], "24/7 Gospel Radio")
+        self.assertTrue(response.data["media_url"])
+        self.assertTrue(response.data["thumbnail_url"])
         draft = Sermon.objects.create(
             church=church,
             title="Private audio draft",
@@ -1033,6 +1038,17 @@ class SermonShortTests(APITestCase):
         catalog_ids = {item["id"] for item in audio_catalog.data["results"]}
         self.assertIn(response.data["id"], catalog_ids)
         self.assertNotIn(draft.id, catalog_ids)
+        radio_catalog = self.client.get("/api/v1/sermons/", {
+            "kind": "audio",
+            "public_only": "true",
+            "category": "24/7 Gospel Radio",
+        })
+        self.assertEqual(radio_catalog.status_code, status.HTTP_200_OK)
+        radio_track = next(
+            item for item in radio_catalog.data["results"] if item["id"] == response.data["id"]
+        )
+        self.assertEqual(radio_track["media_url"], response.data["media_url"])
+        self.assertEqual(radio_track["thumbnail_url"], response.data["thumbnail_url"])
         video_discovery = self.client.get("/api/v1/sermons/discover/?surface=sermons")
         self.assertNotIn(response.data["id"], {item["id"] for item in video_discovery.data["results"]})
 

@@ -30,7 +30,7 @@ import { AudioTrack } from '../data/gospelData';
 import { djangoApi } from '../services/djangoApi';
 import { GivingTarget } from './GivingModal';
 import { ActiveAudioSpace } from './AudioSpaceStudio';
-import { Room, RoomEvent, RemoteTrack, Track } from 'livekit-client';
+import { Room, RoomEvent, RemoteTrack, Track, ParticipantEvent } from 'livekit-client';
 import AudioSpaceRoomTools from './AudioSpaceRoomTools';
 import { buildShareUrl } from '../lib/invites';
 
@@ -83,10 +83,10 @@ export default function AudioPodcastHub({
   const [localRole, setLocalRole] = useState<'host' | 'cohost' | 'speaker' | 'listener'>('listener');
   const [remoteParticipants, setRemoteParticipants] = useState<{ identity: string; name: string; isSpeaking: boolean }[]>([]);
   const [speakingParticipants, setSpeakingParticipants] = useState<Set<string>>(new Set());
+  const [isLocalSpeaking, setIsLocalSpeaking] = useState(false);
   const listenerRoomRef = React.useRef<Room | null>(null);
   const audioElementsRef = React.useRef<HTMLAudioElement[]>([]);
   const attachedTrackSidsRef = React.useRef(new Set<string>());
-  const isLocalSpeaking = Boolean(listenerRoomRef.current?.localParticipant.isSpeaking);
   const hostIdentity = activeAudioSpace?.hostId
     ? `user-${activeAudioSpace.hostId}`
     : remoteParticipants.find(participant => participant.name === activeAudioSpace?.hostName)?.identity;
@@ -118,6 +118,7 @@ export default function AudioPodcastHub({
 
   const syncParticipantCount = (room: Room) => {
     setParticipantCount(room.remoteParticipants.size + 1);
+    setIsLocalSpeaking(room.localParticipant.isSpeaking);
     const speaking = new Set(room.activeSpeakers.map(participant => participant.identity));
     setSpeakingParticipants(speaking);
     setRemoteParticipants(Array.from(room.remoteParticipants.values(), participant => ({
@@ -137,6 +138,7 @@ export default function AudioPodcastHub({
     audioElementsRef.current = [];
     setIsConnectedToSpace(false);
     setParticipantCount(0);
+    setIsLocalSpeaking(false);
     setRemoteParticipants([]);
     setLocalRole('listener');
     setShowJoinModal(false);
@@ -204,6 +206,7 @@ export default function AudioPodcastHub({
       const tokenData = await djangoApi.createAudioSpaceToken(activeAudioSpace.roomName);
       setLocalRole(tokenData.role);
       const room = new Room();
+      room.localParticipant.on(ParticipantEvent.IsSpeakingChanged, setIsLocalSpeaking);
 
       const playTrack = (track: RemoteTrack) => {
         if (track.kind !== Track.Kind.Audio) return;
@@ -237,6 +240,7 @@ export default function AudioPodcastHub({
           setIsReconnecting(false);
           setIsConnectedToSpace(false);
           setParticipantCount(0);
+          setIsLocalSpeaking(false);
           setRemoteParticipants([]);
           setLocalRole('listener');
           setAudioSpaceError('The live connection was lost. Tap Join Live Room to reconnect.');

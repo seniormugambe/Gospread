@@ -1782,12 +1782,40 @@ class DjangoApiClient {
     if (category && category !== 'all') params.append('category', category);
 
     const songEndpoint = `/worship-songs/${params.toString() ? `?${params.toString()}` : ''}`;
+    const sermonParams = new URLSearchParams({
+      kind: 'audio',
+      public_only: 'true',
+    });
+    if (category && category !== 'all') sermonParams.append('category', category);
+    const fetchPublicAudioSermons = async () => {
+      const sermons: any[] = [];
+      let page = 1;
+      let hasNextPage = true;
+      while (hasNextPage) {
+        const pageParams = new URLSearchParams(sermonParams);
+        pageParams.set('page', String(page));
+        const response = await this.request<any[] | { results: any[]; next: string | null }>(
+          `/sermons/?${pageParams.toString()}`,
+        );
+        if (Array.isArray(response)) {
+          sermons.push(...response);
+          break;
+        }
+        sermons.push(...(response.results || []));
+        hasNextPage = Boolean(response.next);
+        page += 1;
+      }
+      return sermons;
+    };
     const [songsResponse, sermonsResponse] = await Promise.all([
       this.request<any[] | { results: any[] }>(songEndpoint).catch(() => []),
-      this.request<any[] | { results: any[] }>('/sermons/?kind=audio&public_only=true').catch(() => []),
+      fetchPublicAudioSermons().catch(error => {
+        console.warn('[Django API] Public audio catalog request failed:', error);
+        return [];
+      }),
     ]);
     const songs = Array.isArray(songsResponse) ? songsResponse : (songsResponse?.results || []);
-    const sermons = Array.isArray(sermonsResponse) ? sermonsResponse : (sermonsResponse?.results || []);
+    const sermons = sermonsResponse;
 
     const songTracks: AudioTrack[] = songs.map((song: any) => ({
       id: String(song.id),
