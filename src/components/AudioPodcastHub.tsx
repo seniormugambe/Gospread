@@ -30,7 +30,7 @@ import { AudioTrack } from '../data/gospelData';
 import { djangoApi } from '../services/djangoApi';
 import { GivingTarget } from './GivingModal';
 import { ActiveAudioSpace } from './AudioSpaceStudio';
-import { Room, RoomEvent, RemoteTrack, Track, ParticipantEvent } from 'livekit-client';
+import { Room, RoomEvent, RemoteParticipant, RemoteTrack, Track, ParticipantEvent } from 'livekit-client';
 import AudioSpaceRoomTools from './AudioSpaceRoomTools';
 import { buildShareUrl } from '../lib/invites';
 
@@ -82,15 +82,17 @@ export default function AudioPodcastHub({
   const [participantCount, setParticipantCount] = useState(0);
   const [localRole, setLocalRole] = useState<'host' | 'cohost' | 'speaker' | 'listener'>('listener');
   const [remoteParticipants, setRemoteParticipants] = useState<{ identity: string; name: string; isSpeaking: boolean }[]>([]);
-  const [speakingParticipants, setSpeakingParticipants] = useState<Set<string>>(new Set());
   const [isLocalSpeaking, setIsLocalSpeaking] = useState(false);
   const listenerRoomRef = React.useRef<Room | null>(null);
   const audioElementsRef = React.useRef<HTMLAudioElement[]>([]);
   const attachedTrackSidsRef = React.useRef(new Set<string>());
+  const watchedParticipantsRef = React.useRef(new WeakSet<RemoteParticipant>());
   const hostIdentity = activeAudioSpace?.hostId
     ? `user-${activeAudioSpace.hostId}`
     : remoteParticipants.find(participant => participant.name === activeAudioSpace?.hostName)?.identity;
-  const isHostSpeaking = Boolean(hostIdentity && speakingParticipants.has(hostIdentity));
+  const isHostSpeaking = Boolean(hostIdentity && remoteParticipants.some(
+    participant => participant.identity === hostIdentity && participant.isSpeaking
+  ));
 
   const subCategories = ['All', 'Podcast', '24/7 Gospel Radio', 'Audio Sermon', 'Devotional', 'Praise & Worship'];
 
@@ -119,13 +121,21 @@ export default function AudioPodcastHub({
   const syncParticipantCount = (room: Room) => {
     setParticipantCount(room.remoteParticipants.size + 1);
     setIsLocalSpeaking(room.localParticipant.isSpeaking);
-    const speaking = new Set(room.activeSpeakers.map(participant => participant.identity));
-    setSpeakingParticipants(speaking);
     setRemoteParticipants(Array.from(room.remoteParticipants.values(), participant => ({
       identity: participant.identity,
       name: participant.name || participant.identity,
-      isSpeaking: speaking.has(participant.identity) || participant.isSpeaking,
+      isSpeaking: participant.isSpeaking,
     })));
+  };
+
+  const watchRemoteParticipant = (participant: RemoteParticipant) => {
+    if (watchedParticipantsRef.current.has(participant)) return;
+    watchedParticipantsRef.current.add(participant);
+    participant.on(ParticipantEvent.IsSpeakingChanged, isSpeaking => {
+      setRemoteParticipants(current => current.map(item =>
+        item.identity === participant.identity ? { ...item, isSpeaking } : item
+      ));
+    });
   };
 
   const leaveAudioSpace = () => {
@@ -221,7 +231,10 @@ export default function AudioPodcastHub({
 
       room.on(RoomEvent.TrackSubscribed, (track) => playTrack(track));
       room.on(RoomEvent.AudioPlaybackStatusChanged, enabled => setIsAudioBlocked(!enabled));
-      room.on(RoomEvent.ParticipantConnected, () => syncParticipantCount(room));
+      room.on(RoomEvent.ParticipantConnected, participant => {
+        watchRemoteParticipant(participant);
+        syncParticipantCount(room);
+      });
       room.on(RoomEvent.ParticipantDisconnected, () => syncParticipantCount(room));
       room.on(RoomEvent.ActiveSpeakersChanged, () => syncParticipantCount(room));
       room.on(RoomEvent.Reconnecting, () => setIsReconnecting(true));
@@ -250,6 +263,7 @@ export default function AudioPodcastHub({
       await room.connect(tokenData.server_url, tokenData.participant_token);
 
       room.remoteParticipants.forEach(participant => {
+        watchRemoteParticipant(participant);
         participant.trackPublications.forEach(publication => {
           if (publication.track) playTrack(publication.track);
         });

@@ -1,7 +1,7 @@
 import React, { FormEvent, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Circle, Clock, Loader2, Mic, Mic2, Share2, Square, Users, AlertTriangle, Radio, Signal, Headphones, Waves } from 'lucide-react';
 import { UserSession } from './AuthModal';
-import { Room, RoomEvent, RemoteTrack, Track, ParticipantEvent } from 'livekit-client';
+import { LocalTrackPublication, Room, RoomEvent, RemoteParticipant, RemoteTrack, Track, ParticipantEvent } from 'livekit-client';
 import { djangoApi } from '../services/djangoApi';
 import { INVITE_CALL_TO_ACTION, buildShareUrl } from '../lib/invites';
 import AudioSpaceRoomTools from './AudioSpaceRoomTools';
@@ -33,9 +33,8 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [listenerCount, setListenerCount] = useState(0);
-  const [speakingParticipants, setSpeakingParticipants] = useState<Set<string>>(new Set());
   const [isLocalSpeaking, setIsLocalSpeaking] = useState(false);
-  const [remoteParticipants, setRemoteParticipants] = useState<{ identity: string; name: string }[]>([]);
+  const [remoteParticipants, setRemoteParticipants] = useState<{ identity: string; name: string; isSpeaking: boolean }[]>([]);
   const [error, setError] = useState('');
   const [inviteCopied, setInviteCopied] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -55,6 +54,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
   const recordingAudioContextRef = useRef<AudioContext | null>(null);
   const recordingDestinationRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const recordingSourcesRef = useRef(new Map<string, MediaStreamAudioSourceNode>());
+  const watchedParticipantsRef = useRef(new WeakSet<RemoteParticipant>());
   const roomRef = useRef<Room | null>(null);
   const roomNameRef = useRef<string | null>(null);
   const audioElementsRef = useRef<HTMLAudioElement[]>([]);
@@ -88,11 +88,21 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
   const syncListenerCount = (room: Room) => {
     setListenerCount(room.remoteParticipants.size);
     setIsLocalSpeaking(room.localParticipant.isSpeaking);
-    setSpeakingParticipants(new Set(room.activeSpeakers.map(participant => participant.identity)));
     setRemoteParticipants(Array.from(room.remoteParticipants.values(), participant => ({
       identity: participant.identity,
       name: participant.name || participant.identity,
+      isSpeaking: participant.isSpeaking,
     })));
+  };
+
+  const watchRemoteParticipant = (participant: RemoteParticipant) => {
+    if (watchedParticipantsRef.current.has(participant)) return;
+    watchedParticipantsRef.current.add(participant);
+    participant.on(ParticipantEvent.IsSpeakingChanged, isSpeaking => {
+      setRemoteParticipants(current => current.map(item =>
+        item.identity === participant.identity ? { ...item, isSpeaking } : item
+      ));
+    });
   };
 
   const playRemoteAudio = (track: RemoteTrack) => {
@@ -132,6 +142,18 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
     if (!source) return;
     source.disconnect();
     recordingSourcesRef.current.delete(track.id);
+  };
+
+  const handleLocalTrackPublished = (publication: LocalTrackPublication) => {
+    if (publication.kind === Track.Kind.Audio && publication.track) {
+      addRecordingTrack(publication.track.mediaStreamTrack);
+    }
+  };
+
+  const handleLocalTrackUnpublished = (publication: LocalTrackPublication) => {
+    if (publication.kind === Track.Kind.Audio && publication.track) {
+      removeRecordingTrack(publication.track.mediaStreamTrack);
+    }
   };
 
   const disposeRecordingAudioGraph = () => {
@@ -217,11 +239,16 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
           setError('');
           syncListenerCount(room);
         });
-        room.on(RoomEvent.ParticipantConnected, () => syncListenerCount(room));
+        room.on(RoomEvent.ParticipantConnected, participant => {
+          watchRemoteParticipant(participant);
+          syncListenerCount(room);
+        });
         room.on(RoomEvent.ParticipantDisconnected, () => syncListenerCount(room));
         room.on(RoomEvent.ActiveSpeakersChanged, () => syncListenerCount(room));
         room.on(RoomEvent.TrackSubscribed, track => handleSubscribedTrack(track));
         room.on(RoomEvent.TrackUnsubscribed, track => removeRecordingTrack(track.mediaStreamTrack));
+        room.on(RoomEvent.LocalTrackPublished, handleLocalTrackPublished);
+        room.on(RoomEvent.LocalTrackUnpublished, handleLocalTrackUnpublished);
         room.on(RoomEvent.AudioPlaybackStatusChanged, enabled => setIsAudioBlocked(!enabled));
         room.on(RoomEvent.Disconnected, () => {
           if (roomRef.current !== room) return;
@@ -230,7 +257,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
           setIsReconnecting(false);
           setListenerCount(0);
           setIsLocalSpeaking(false);
-          setSpeakingParticipants(new Set());
+          setRemoteParticipants([]);
           setError('The live connection was lost. Rejoin from the Audio Space when it is available.');
           clearRemoteAudio();
         });
@@ -240,6 +267,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
           return;
         }
         room.remoteParticipants.forEach(participant => {
+          watchRemoteParticipant(participant);
           participant.trackPublications.forEach(publication => {
             if (publication.track) playRemoteAudio(publication.track);
           });
@@ -305,11 +333,16 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
         setError('');
         syncListenerCount(room);
       });
-      room.on(RoomEvent.ParticipantConnected, () => syncListenerCount(room));
+      room.on(RoomEvent.ParticipantConnected, participant => {
+        watchRemoteParticipant(participant);
+        syncListenerCount(room);
+      });
       room.on(RoomEvent.ParticipantDisconnected, () => syncListenerCount(room));
       room.on(RoomEvent.ActiveSpeakersChanged, () => syncListenerCount(room));
       room.on(RoomEvent.TrackSubscribed, track => handleSubscribedTrack(track));
       room.on(RoomEvent.TrackUnsubscribed, track => removeRecordingTrack(track.mediaStreamTrack));
+      room.on(RoomEvent.LocalTrackPublished, handleLocalTrackPublished);
+      room.on(RoomEvent.LocalTrackUnpublished, handleLocalTrackUnpublished);
       room.on(RoomEvent.AudioPlaybackStatusChanged, enabled => setIsAudioBlocked(!enabled));
       room.on(RoomEvent.Disconnected, () => {
         if (roomRef.current !== room) return;
@@ -318,12 +351,13 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
         setIsReconnecting(false);
         setListenerCount(0);
         setIsLocalSpeaking(false);
-        setSpeakingParticipants(new Set());
+        setRemoteParticipants([]);
         setError('The live connection was lost. Start or rejoin the Audio Space when it is available.');
         clearRemoteAudio();
       });
       await room.connect(tokenData.server_url, tokenData.participant_token);
       room.remoteParticipants.forEach(participant => {
+        watchRemoteParticipant(participant);
         participant.trackPublications.forEach(publication => {
           if (publication.track) playRemoteAudio(publication.track);
         });
@@ -397,7 +431,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
     setIsConnected(false);
     setListenerCount(0);
     setIsLocalSpeaking(false);
-    setSpeakingParticipants(new Set());
+    setRemoteParticipants([]);
     setElapsedSeconds(0);
     setShowQuitConfirm(false);
     onSpaceChange?.(null, roomName);
@@ -945,7 +979,7 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
                     </div>
                     <div className="grid grid-cols-4 gap-2.5 sm:grid-cols-5">
                       {remoteParticipants.slice(0, 15).map(participant => {
-                        const speaking = speakingParticipants.has(participant.identity);
+                        const speaking = participant.isSpeaking;
                         return (
                           <div key={participant.identity} className="flex min-w-0 flex-col items-center gap-1.5 text-center">
                             <div className={`relative flex h-12 w-12 items-center justify-center rounded-full border text-sm font-black transition-all duration-200 ${
