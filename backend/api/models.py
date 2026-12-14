@@ -173,6 +173,49 @@ class Church(models.Model):
         return self.name
 
 
+class FollowPreference(models.Model):
+    class BellMode(models.TextChoices):
+        ALL = "all", "All live services"
+        PERSONALIZED = "personalized", "Highlights"
+        NONE = "none", "Muted"
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="follow_preferences")
+    church = models.ForeignKey(Church, on_delete=models.CASCADE, related_name="follow_preferences")
+    bell_mode = models.CharField(max_length=12, choices=BellMode.choices, default=BellMode.ALL)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("user", "church")
+
+
+class Notification(models.Model):
+    class Kind(models.TextChoices):
+        LIVE_STARTED = "live_started", "Live broadcast started"
+        NEW_CONTENT = "new_content", "New content"
+        EVENT = "event", "Church event"
+        ACCOUNT = "account", "Account"
+
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications")
+    church = models.ForeignKey(Church, on_delete=models.SET_NULL, null=True, blank=True, related_name="notifications")
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    title = models.CharField(max_length=180)
+    body = models.TextField(blank=True)
+    link = models.CharField(max_length=500, blank=True)
+    dedup_key = models.CharField(max_length=160, null=True, blank=True)
+    is_read = models.BooleanField(default=False)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=("recipient", "dedup_key"),
+                name="unique_recipient_notification_dedup",
+                condition=~models.Q(dedup_key__isnull=True),
+            )
+        ]
+
 class Sermon(models.Model):
     class Kind(models.TextChoices):
         VIDEO = "video", "Video"

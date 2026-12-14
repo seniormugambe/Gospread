@@ -24,11 +24,76 @@ from rest_framework.test import APITestCase
 
 from .models import (
     AudioSpace, AudioSpaceParticipant, Church, ChurchEvent, CommunityPost, Donation, FeedbackSubmission, GivingFund, LiveStream,
-    DiscoveryImpression, OnboardingProfile, PaymentGatewayCheckout, PlaybackEvent, PlaybackSession, Scripture, Sermon,
+    DiscoveryImpression, FollowPreference, Notification, OnboardingProfile, PaymentGatewayCheckout, PlaybackEvent, PlaybackSession, Scripture, Sermon,
     SermonShort, SermonUploadSession, User, VerificationApplication, VerificationStatusHistory,
 )
 from .verification import email_verification_token_generator
-from .views import _delete_uploaded_files
+from .views import _delete_uploaded_files, _notify_followers
+
+
+class NotificationTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username="owner", email="owner@example.com", password="StrongPass123!",
+        )
+        self.follower = User.objects.create_user(
+            username="follower", email="follower@example.com", password="StrongPass123!",
+        )
+        self.church = Church.objects.create(name="Grace Church", slug="grace-church", owner=self.owner)
+
+    def test_follow_preference_and_notification_inbox(self):
+        self.client.force_authenticate(self.follower)
+        followed = self.client.post("/api/v1/churches/grace-church/follow/")
+        self.assertEqual(followed.status_code, status.HTTP_200_OK)
+        self.assertTrue(followed.data["following"])
+
+        preference = self.client.patch(
+            "/api/v1/churches/grace-church/notification-preference/",
+            {"bell_mode": "none"},
+            format="json",
+        )
+        self.assertEqual(preference.status_code, status.HTTP_200_OK)
+        self.assertEqual(preference.data["bell_mode"], "none")
+
+        Notification.objects.create(
+            recipient=self.follower,
+            church=self.church,
+            kind=Notification.Kind.NEW_CONTENT,
+            title="A new sermon",
+            body="Hope in difficult times",
+        )
+        inbox = self.client.get("/api/v1/notifications/")
+        self.assertEqual(inbox.status_code, status.HTTP_200_OK)
+        self.assertEqual(inbox.data["unread_count"], 1)
+
+        notification_id = inbox.data["notifications"][0]["id"]
+        read = self.client.post(f"/api/v1/notifications/{notification_id}/read/")
+        self.assertEqual(read.status_code, status.HTTP_200_OK)
+        inbox = self.client.get("/api/v1/notifications/")
+        self.assertEqual(inbox.data["unread_count"], 0)
+
+    def test_muted_follower_does_not_receive_published_content_notification(self):
+        self.church.followers.add(self.follower)
+        FollowPreference.objects.create(
+            user=self.follower,
+            church=self.church,
+            bell_mode=FollowPreference.BellMode.NONE,
+        )
+        sermon = Sermon.objects.create(
+            church=self.church,
+            speaker="Pastor",
+            title="Muted sermon",
+            is_published=True,
+            published_at=timezone.now(),
+            visibility="public",
+        )
+        _notify_followers(
+            self.church,
+            kind=Notification.Kind.NEW_CONTENT,
+            title="New sermon",
+            body=sermon.title,
+        )
+        self.assertFalse(Notification.objects.filter(recipient=self.follower).exists())
 
 
 class PublicProfileTests(APITestCase):

@@ -279,6 +279,24 @@ export interface ScheduledLiveStreamApi {
 
 export type CreatorAnalyticsRange = '7d' | '28d' | '90d' | 'all';
 
+export type NotificationBellMode = 'all' | 'personalized' | 'none';
+
+export interface GospreadNotification {
+  id: number;
+  kind: 'live_started' | 'new_content' | 'event' | 'account';
+  title: string;
+  body: string;
+  link: string;
+  is_read: boolean;
+  created_at: string;
+  church: string | null;
+}
+
+export interface NotificationInboxApi {
+  unread_count: number;
+  notifications: GospreadNotification[];
+}
+
 // Machine-readable code the backend sends when the unfinished-upload limit is hit.
 // Keep in sync with SERMON_UPLOAD_LIMIT_CODE in views.py.
 export const UPLOAD_SESSION_LIMIT_CODE = 'upload_session_limit';
@@ -1854,6 +1872,41 @@ class DjangoApiClient {
   }
 
   // === 5. CHURCH DIRECTORY & REGISTRATION ===
+  public async toggleChurchFollow(slug: string): Promise<{ following: boolean; bell_mode: NotificationBellMode }> {
+    return await this.request<{ following: boolean; bell_mode: NotificationBellMode }>(`/churches/${encodeURIComponent(slug)}/follow/`, {
+      method: 'POST',
+    });
+  }
+
+  public async setChurchNotificationPreference(
+    slug: string,
+    bellMode: NotificationBellMode,
+  ): Promise<{ following: boolean; bell_mode: NotificationBellMode }> {
+    return await this.request<{ following: boolean; bell_mode: NotificationBellMode }>(
+      `/churches/${encodeURIComponent(slug)}/notification-preference/`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ bell_mode: bellMode }),
+      },
+    );
+  }
+
+  public async getNotifications(): Promise<NotificationInboxApi> {
+    return await this.request<NotificationInboxApi>('/notifications/');
+  }
+
+  public async markNotificationRead(notificationId: number): Promise<{ ok: boolean }> {
+    return await this.request<{ ok: boolean }>(`/notifications/${notificationId}/read/`, {
+      method: 'POST',
+    });
+  }
+
+  public async markAllNotificationsRead(): Promise<{ ok: boolean }> {
+    return await this.request<{ ok: boolean }>('/notifications/read-all/', {
+      method: 'POST',
+    });
+  }
+
   public async getChurchLocations(query?: string): Promise<ChurchLocation[]> {
     const params = new URLSearchParams();
     if (query) params.append('search', query);

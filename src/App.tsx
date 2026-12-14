@@ -70,6 +70,7 @@ import AccountSettingsModal from './components/AccountSettingsModal';
 import FeedbackModal from './components/FeedbackModal';
 import UserAccountMenuDropdown from './components/UserAccountMenuDropdown';
 import ChannelProfileModal from './components/ChannelProfileModal';
+import NotificationCenterModal from './components/NotificationCenterModal';
 import GivingModal, { GivingTarget } from './components/GivingModal';
 import DailyStreakModal from './components/DailyStreakModal';
 import DailyPromiseModal from './components/DailyPromiseModal';
@@ -77,6 +78,7 @@ import GraceShortsModal from './components/GraceShortsModal';
 import AuthModal, { UserSession } from './components/AuthModal';
 import AuthPage from './components/AuthPage';
 import { djangoApi } from './services/djangoApi';
+import { GospreadNotification } from './services/djangoApi';
 import VideoDownloadModal from './components/VideoDownloadModal';
 import VideoPlayer from './components/VideoPlayer';
 import VideoShareDialog from './components/VideoShareDialog';
@@ -773,6 +775,36 @@ export default function App() {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [showUserAccountDropdown, setShowUserAccountDropdown] = useState(false);
+  const [showNotificationCenter, setShowNotificationCenter] = useState(false);
+  const [notifications, setNotifications] = useState<GospreadNotification[]>([]);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
+
+  useEffect(() => {
+    if (!userSession.isLoggedIn) {
+      setNotifications([]);
+      setUnreadNotificationCount(0);
+      return;
+    }
+
+    let active = true;
+    const refresh = async () => {
+      try {
+        const inbox = await djangoApi.getNotifications();
+        if (active) {
+          setNotifications(inbox.notifications);
+          setUnreadNotificationCount(inbox.unread_count);
+        }
+      } catch (error) {
+        console.warn('Could not refresh notifications:', error);
+      }
+    };
+    void refresh();
+    const interval = window.setInterval(refresh, 60_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [userSession.isLoggedIn]);
   const [showDownloadModal, setShowDownloadModal] = useState(false);
   const [downloadingVideo, setDownloadingVideo] = useState<VideoStream | null>(null);
 
@@ -898,6 +930,17 @@ export default function App() {
       handleOpenAuthPage('signin');
       return;
     }
+    const church = churches.find(item => item.name.toLowerCase() === channelName.toLowerCase());
+    if (church?.slug) {
+      void djangoApi.toggleChurchFollow(church.slug).then((result) => {
+        setBellSettings(bs => ({
+          ...bs,
+          [channelName]: result.bell_mode,
+        }));
+      }).catch((error) => {
+        console.warn('Could not sync follow preference:', error);
+      });
+    }
     setSubscribedChannels(prev => {
       const isSubbed = prev.some(c => c.toLowerCase() === channelName.toLowerCase());
       const newSubbed = isSubbed 
@@ -931,6 +974,12 @@ export default function App() {
 
   const handleBellChange = (channelName: string, setting: 'all' | 'personalized' | 'none') => {
     setBellSettings(prev => ({ ...prev, [channelName]: setting }));
+    const church = churches.find(item => item.name.toLowerCase() === channelName.toLowerCase());
+    if (church?.slug) {
+      void djangoApi.setChurchNotificationPreference(church.slug, setting).catch((error) => {
+        console.warn('Could not sync notification preference:', error);
+      });
+    }
     setFollowToast(`Notification preference for ${channelName} updated to: ${setting.toUpperCase()}`);
     setTimeout(() => setFollowToast(null), 3000);
   };
@@ -1481,9 +1530,15 @@ export default function App() {
               onOpenSaved={() => openProtectedTab('profile')}
               onOpenPrayer={() => setPrayerModalOpen(true)}
               onOpenNotifications={() => {
-                setFollowToast('🔔 Notifications are active for followed ministries');
-                setTimeout(() => setFollowToast(null), 3000);
+                setShowNotificationCenter(true);
+                void djangoApi.getNotifications().then((inbox) => {
+                  setNotifications(inbox.notifications);
+                  setUnreadNotificationCount(inbox.unread_count);
+                }).catch((error) => {
+                  console.warn('Could not open notifications:', error);
+                });
               }}
+              unreadNotificationCount={unreadNotificationCount}
               onOpenAuth={() => setShowAuthModal(true)}
               onOpenAuthPage={handleOpenAuthPage}
               onLogout={handleLogout}
@@ -2905,6 +2960,33 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <NotificationCenterModal
+        isOpen={showNotificationCenter}
+        notifications={notifications}
+        unreadCount={unreadNotificationCount}
+        onClose={() => setShowNotificationCenter(false)}
+        onMarkRead={(notificationId) => {
+          setNotifications(items => items.map(item => item.id === notificationId ? { ...item, is_read: true } : item));
+          setUnreadNotificationCount(count => Math.max(0, count - 1));
+          void djangoApi.markNotificationRead(notificationId).catch((error) => {
+            console.warn('Could not mark notification read:', error);
+          });
+        }}
+        onMarkAllRead={() => {
+          setNotifications(items => items.map(item => ({ ...item, is_read: true })));
+          setUnreadNotificationCount(0);
+          void djangoApi.markAllNotificationsRead().catch((error) => {
+            console.warn('Could not mark notifications read:', error);
+          });
+        }}
+        onOpenNotification={(notification) => {
+          setShowNotificationCenter(false);
+          if (notification.link) {
+            navigateTo(notification.link);
+          }
+        }}
+      />
 
       {/* 🔔 Follow Notification Toast */}
       <AnimatePresence>

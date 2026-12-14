@@ -37,7 +37,7 @@ from livekit import api as livekit_api
 from livekit.protocol import models as livekit_models
 from .models import (
     AudioSpace, AudioSpaceParticipant, Church, ChurchEvent, CommunityComment, CommunityPost, DiscoveryImpression, Donation, FeedbackSubmission, GivingFund,
-    LiveStream, LiveStreamChatMessage, LiveStreamViewer, PaymentGatewayCheckout, PayoutAccount, PrayerComment,
+    FollowPreference, LiveStream, LiveStreamChatMessage, LiveStreamViewer, Notification, PaymentGatewayCheckout, PayoutAccount, PrayerComment,
     OnboardingProfile, PlaybackEvent, PlaybackSession, PrayerRequest, Scripture, SavedSermon, Sermon, SermonShort, SermonUploadSession,
     User, VerificationApplication, VerificationStatusHistory, WatchProgress, WorshipSong,
 )
@@ -123,6 +123,51 @@ class FeedbackSubmissionView(generics.CreateAPIView):
         serializer.save(user=user)
 
 
+class NotificationListView(generics.ListAPIView):
+    permission_classes = [permissions.IsAuthenticated]
+    pagination_class = None
+
+    def get_queryset(self):
+        return Notification.objects.filter(recipient=self.request.user).select_related("church")
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+        unread_count = queryset.filter(is_read=False).count()
+        notifications = queryset[:100]
+        return Response({
+            "unread_count": unread_count,
+            "notifications": [
+                {
+                    "id": item.id,
+                    "kind": item.kind,
+                    "title": item.title,
+                    "body": item.body,
+                    "link": item.link,
+                    "is_read": item.is_read,
+                    "created_at": item.created_at,
+                    "church": item.church.name if item.church else None,
+                }
+                for item in notifications
+            ],
+        })
+
+
+class NotificationReadView(generics.GenericAPIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, notification_id=None):
+        queryset = Notification.objects.filter(recipient=request.user)
+        if notification_id is not None:
+            notification = get_object_or_404(queryset, pk=notification_id)
+            if not notification.is_read:
+                notification.is_read = True
+                notification.read_at = timezone.now()
+                notification.save(update_fields=("is_read", "read_at"))
+        else:
+            queryset.filter(is_read=False).update(is_read=True, read_at=timezone.now())
+        return Response({"ok": True})
+
+
 def _run_livekit_room_call(method_name, request):
     import asyncio
 
@@ -201,6 +246,35 @@ def _uploader_display_name(user):
     if display_name and "@" not in display_name:
         return display_name
     return "Gospread Member"
+
+
+def _notify_followers(church, *, kind, title, body="", link="", dedup_key=None):
+    """Create one in-app notification per follower who has not muted this church."""
+    if church is None:
+        return
+
+    followers = church.followers.all()
+    preference_map = dict(
+        FollowPreference.objects.filter(
+            church=church,
+            user__in=followers,
+        ).values_list("user_id", "bell_mode")
+    )
+    for follower in followers.iterator():
+        bell_mode = preference_map.get(follower.id, FollowPreference.BellMode.ALL)
+        if bell_mode == FollowPreference.BellMode.NONE:
+            continue
+        Notification.objects.get_or_create(
+            recipient=follower,
+            dedup_key=dedup_key,
+            defaults={
+                "church": church,
+                "kind": kind,
+                "title": title,
+                "body": body,
+                "link": link,
+            },
+        )
 
 
 def _save_sermon_for_user(serializer, user):
@@ -1349,9 +1423,34 @@ class ChurchViewSet(viewsets.ModelViewSet):
         church = self.get_object()
         if church.followers.filter(id=request.user.id).exists():
             church.followers.remove(request.user)
-            return Response({"following": False})
+            FollowPreference.objects.filter(user=request.user, church=church).delete()
+            return Response({"following": False, "bell_mode": "none"})
         church.followers.add(request.user)
-        return Response({"following": True})
+        preference, _ = FollowPreference.objects.get_or_create(
+            user=request.user,
+            church=church,
+            defaults={"bell_mode": FollowPreference.BellMode.ALL},
+        )
+        return Response({"following": True, "bell_mode": preference.bell_mode})
+
+    @action(detail=True, methods=["patch"], url_path="notification-preference", permission_classes=[permissions.IsAuthenticated])
+    def notification_preference(self, request, slug=None):
+        church = self.get_object()
+        if not church.followers.filter(id=request.user.id).exists():
+            raise ValidationError({"detail": "Follow this ministry before changing notification preferences."})
+        bell_mode = request.data.get("bell_mode")
+        if bell_mode not in {
+            FollowPreference.BellMode.ALL,
+            FollowPreference.BellMode.PERSONALIZED,
+            FollowPreference.BellMode.NONE,
+        }:
+            raise ValidationError({"bell_mode": "Choose all, personalized, or none."})
+        preference, _ = FollowPreference.objects.update_or_create(
+            user=request.user,
+            church=church,
+            defaults={"bell_mode": bell_mode},
+        )
+        return Response({"following": True, "bell_mode": preference.bell_mode})
 
 
 def _delete_uploaded_files(*urls):
@@ -1399,11 +1498,24 @@ class SermonViewSet(viewsets.ModelViewSet):
     ordering_fields = ("published_at", "created_at", "title", "view_count")
 
     def get_queryset(self):
-        Sermon.objects.filter(
+        scheduled_sermons = list(Sermon.objects.filter(
             is_published=False,
             scheduled_for__isnull=False,
             scheduled_for__lte=timezone.now(),
-        ).update(is_published=True, published_at=F("scheduled_for"))
+        ))
+        Sermon.objects.filter(pk__in=[sermon.pk for sermon in scheduled_sermons]).update(
+            is_published=True,
+            published_at=F("scheduled_for"),
+        )
+        for sermon in scheduled_sermons:
+            _notify_followers(
+                sermon.church,
+                kind=Notification.Kind.NEW_CONTENT,
+                title=f"New from {sermon.church.name}",
+                body=sermon.title,
+                link=f"/video/{sermon.pk}",
+                dedup_key=f"sermon-published-{sermon.pk}",
+            )
         queryset = Sermon.objects.select_related("church__owner").prefetch_related("saved_by")
         if self.request.query_params.get("mine") == "true":
             if not self.request.user.is_authenticated:
@@ -1519,14 +1631,32 @@ class SermonViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
     def perform_create(self, serializer):
-        _save_sermon_for_user(serializer, self.request.user)
+        sermon = _save_sermon_for_user(serializer, self.request.user)
+        if sermon.is_published and sermon.visibility == "public":
+            _notify_followers(
+                sermon.church,
+                kind=Notification.Kind.NEW_CONTENT,
+                title=f"New from {sermon.church.name}",
+                body=sermon.title,
+                link=f"/video/{sermon.pk}",
+                dedup_key=f"sermon-published-{sermon.pk}",
+            )
 
     def perform_update(self, serializer):
         is_publishing = serializer.validated_data.get(
             "is_published", serializer.instance.is_published
         )
         if is_publishing and not serializer.instance.is_published:
-            serializer.save(published_at=timezone.now(), scheduled_for=None)
+            sermon = serializer.save(published_at=timezone.now(), scheduled_for=None)
+            if sermon.visibility == "public":
+                _notify_followers(
+                    sermon.church,
+                    kind=Notification.Kind.NEW_CONTENT,
+                    title=f"New from {sermon.church.name}",
+                    body=sermon.title,
+                    link=f"/video/{sermon.pk}",
+                    dedup_key=f"sermon-published-{sermon.pk}",
+                )
             return
         serializer.save()
 
@@ -1925,6 +2055,14 @@ class LiveStreamViewSet(viewsets.ModelViewSet):
             stream.status = LiveStream.Status.LIVE
             stream.started_at = timezone.now()
             stream.save(update_fields=("status", "started_at"))
+            _notify_followers(
+                stream.church,
+                kind=Notification.Kind.LIVE_STARTED,
+                title=f"{stream.church.name if stream.church else 'A ministry'} is live",
+                body=stream.title,
+                link=f"/live/{stream.pk}",
+                dedup_key=f"stream-live-{stream.pk}",
+            )
         return Response({"active": is_active, "status": stream.status})
 
     @action(detail=True, methods=["post"])

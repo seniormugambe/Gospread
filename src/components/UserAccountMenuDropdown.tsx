@@ -28,6 +28,7 @@ interface UserAccountMenuDropdownProps {
   onOpenSaved?: () => void;
   onOpenPrayer?: () => void;
   onOpenNotifications?: () => void;
+  unreadNotificationCount?: number;
   onOpenAuth: () => void;
   onOpenAuthPage?: (mode?: 'signin' | 'signup') => void;
   onLogout?: () => void;
@@ -45,6 +46,7 @@ export const UserAccountMenuDropdown: React.FC<UserAccountMenuDropdownProps> = (
   onOpenSaved,
   onOpenPrayer,
   onOpenNotifications,
+  unreadNotificationCount = 0,
   onOpenAuth,
   onOpenAuthPage,
   onLogout,
@@ -208,7 +210,9 @@ export const UserAccountMenuDropdown: React.FC<UserAccountMenuDropdownProps> = (
               </div>
               <span className="font-medium text-xs">Notifications</span>
             </div>
-            <span className="text-[10px] text-amber-400 font-mono">Active</span>
+            <span className={`text-[10px] font-mono ${unreadNotificationCount > 0 ? 'text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded-full' : 'text-slate-500'}`}>
+              {unreadNotificationCount > 0 ? unreadNotificationCount : 'Active'}
+            </span>
           </button>
 
           {/* 7. Settings */}

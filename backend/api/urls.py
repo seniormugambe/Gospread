@@ -4,6 +4,7 @@ from .views import (
     ChangePasswordView, ChurchEventViewSet, ChurchViewSet, CommunityPostViewSet, DonationViewSet, EmailVerificationConfirmView,
     EmailVerificationRequestView, FeedbackSubmissionView, GivingFundViewSet,
     AudioSpaceEndView, AudioSpaceListView, AudioSpaceParticipantsView, AudioSpaceTokenView, GospreadTokenRefreshView, GospreadTokenView, DirectoryView, HealthCheckView, LiveStreamViewSet, LogoutView, MeView,
+    NotificationListView, NotificationReadView,
     PasswordResetConfirmView, PayoutAccountViewSet, PasswordResetRequestView, PublicUserProfileView,
     PrayerRequestViewSet, RandomScriptureView, SavedSermonViewSet, SermonShortViewSet,
     CreatorAnalyticsView, DiscoveryConfigView, DiscoveryFairnessReportView, SermonHeartbeatView, SermonUploadChunkView, SermonUploadCompleteView, SermonUploadSessionDiscardView, SermonUploadSessionView, SermonViewSet,
@@ -28,6 +29,9 @@ router.register("progress", WatchProgressViewSet, basename="progress")
 
 urlpatterns = [
     path("feedback/", FeedbackSubmissionView.as_view(), name="feedback"),
+    path("notifications/", NotificationListView.as_view(), name="notifications"),
+    path("notifications/read-all/", NotificationReadView.as_view(), name="notifications-read-all"),
+    path("notifications/<int:notification_id>/read/", NotificationReadView.as_view(), name="notification-read"),
     path("directory/", DirectoryView.as_view(), name="directory"),
     path("health/", HealthCheckView.as_view(), name="health"),
     path("profiles/<str:username>/", PublicUserProfileView.as_view(), name="public-user-profile"),
