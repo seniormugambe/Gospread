@@ -515,8 +515,9 @@ export default function AudioSpaceStudio({ currentUser, ministryName, activeAudi
     setError('');
     try {
       const extension = blob.type.includes('ogg') ? 'ogg' : blob.type.includes('mp4') ? 'm4a' : 'webm';
+      const mediaType = blob.type.split(';', 1)[0].trim() || `audio/${extension}`;
       const file = new File([blob], `${recordingTitle.trim() || 'Audio Space recording'}.${extension}`, {
-        type: blob.type || `audio/${extension}`,
+        type: mediaType,
       });
       const thumbnailUrl = recordingBackgroundImage
         ? await new Promise<string>((resolve, reject) => {
