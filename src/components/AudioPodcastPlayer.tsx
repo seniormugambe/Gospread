@@ -76,7 +76,7 @@ export default function AudioPodcastPlayer({
   const [isShuffled, setIsShuffled] = useState(false);
   const [isLiked, setIsLiked] = useState(false);
 
-  // Time & Progress State (Simulated interactive seeker)
+  // Time & Progress State
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
   const [mediaDurationSec, setMediaDurationSec] = useState(0);
   const [audioPlaybackError, setAudioPlaybackError] = useState('');
@@ -226,10 +226,15 @@ export default function AudioPodcastPlayer({
 
   const handleSkipTime = (deltaSeconds: number) => {
     if (currentTrack?.audioUrl && audioElementRef.current) {
+      const duration = Number.isFinite(audioElementRef.current.duration)
+        ? audioElementRef.current.duration
+        : totalDurationSec;
+      const upperBound = duration > 0 ? duration : Number.POSITIVE_INFINITY;
       audioElementRef.current.currentTime = Math.max(
         0,
-        Math.min(totalDurationSec, audioElementRef.current.currentTime + deltaSeconds),
+        Math.min(upperBound, audioElementRef.current.currentTime + deltaSeconds),
       );
+      setCurrentTimeSec(audioElementRef.current.currentTime);
       return;
     }
     setCurrentTimeSec((prev) => Math.max(0, Math.min(totalDurationSec, prev + deltaSeconds)));
@@ -237,10 +242,31 @@ export default function AudioPodcastPlayer({
 
   const handleChapterSeek = (chapter: AudioChapter) => {
     if (currentTrack?.audioUrl && audioElementRef.current) {
-      audioElementRef.current.currentTime = chapter.seconds;
+      const duration = Number.isFinite(audioElementRef.current.duration)
+        ? audioElementRef.current.duration
+        : totalDurationSec;
+      const time = duration > 0
+        ? Math.max(0, Math.min(duration, chapter.seconds))
+        : Math.max(0, chapter.seconds);
+      audioElementRef.current.currentTime = time;
+      setCurrentTimeSec(time);
       return;
     }
     setCurrentTimeSec(chapter.seconds);
+  };
+
+  const handleSeekTo = (seconds: number) => {
+    const time = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+    if (currentTrack?.audioUrl && audioElementRef.current) {
+      const duration = Number.isFinite(audioElementRef.current.duration)
+        ? audioElementRef.current.duration
+        : totalDurationSec;
+      const target = duration > 0 ? Math.min(duration, time) : time;
+      audioElementRef.current.currentTime = target;
+      setCurrentTimeSec(target);
+      return;
+    }
+    setCurrentTimeSec(totalDurationSec > 0 ? Math.min(totalDurationSec, time) : time);
   };
 
   const handleCopyNotes = () => {
@@ -277,7 +303,14 @@ export default function AudioPodcastPlayer({
           src={currentTrack.audioUrl}
           preload="metadata"
           loop={isLooping}
-          onLoadedMetadata={(event) => setMediaDurationSec(event.currentTarget.duration || 0)}
+          onLoadedMetadata={(event) => {
+            const duration = event.currentTarget.duration;
+            setMediaDurationSec(Number.isFinite(duration) ? duration : 0);
+          }}
+          onDurationChange={(event) => {
+            const duration = event.currentTarget.duration;
+            setMediaDurationSec(Number.isFinite(duration) ? duration : 0);
+          }}
           onTimeUpdate={(event) => setCurrentTimeSec(event.currentTarget.currentTime)}
           onEnded={() => {
             if (!isLooping) onTogglePlay();
@@ -290,14 +323,21 @@ export default function AudioPodcastPlayer({
       <div className="fixed bottom-[62px] md:bottom-0 left-0 right-0 z-30 md:z-40 bg-[#0c0d10]/98 backdrop-blur-2xl border-t border-slate-800/90 px-3 sm:px-6 py-2 flex flex-col justify-center shadow-[0_-10px_25px_-5px_rgba(0,0,0,0.5)]">
         
         {/* Interactive Top Border Scrubber Line */}
-        <div className="absolute top-0 left-0 right-0 h-1 bg-slate-800/80 cursor-pointer group">
-          <div
-            className="h-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-300 relative transition-all duration-300"
-            style={{ width: `${progressPercent}%` }}
-          >
-            <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-amber-400 border-2 border-slate-900 shadow-lg opacity-0 group-hover:opacity-100 transition-opacity" />
-          </div>
-        </div>
+        {!currentTrack.isLiveRadio && (
+          <input
+            type="range"
+            aria-label="Seek"
+            min={0}
+            max={totalDurationSec || 100}
+            step={0.1}
+            value={Math.min(currentTimeSec, totalDurationSec || 100)}
+            onChange={(event) => handleSeekTo(Number(event.target.value))}
+            className="absolute top-0 left-0 right-0 h-1 w-full cursor-pointer accent-amber-400"
+            style={{
+              background: `linear-gradient(to right, rgb(245 158 11) 0%, rgb(245 158 11) ${progressPercent}%, rgb(51 65 85) ${progressPercent}%, rgb(51 65 85) 100%)`,
+            }}
+          />
+        )}
 
         <div className="flex items-center justify-between gap-2 sm:gap-3 pt-0.5">
           {/* Track Thumbnail & Title */}
@@ -585,14 +625,11 @@ export default function AudioPodcastPlayer({
                       type="range"
                       min={0}
                       max={totalDurationSec || 100}
+                      step={0.1}
                       value={currentTimeSec}
-                      onChange={(e) => {
-                        const time = Number(e.target.value);
-                        setCurrentTimeSec(time);
-                        if (currentTrack.audioUrl && audioElementRef.current) {
-                          audioElementRef.current.currentTime = time;
-                        }
-                      }}
+                      aria-label="Seek"
+                      aria-valuetext={`${formatTime(currentTimeSec)} of ${formatTime(totalDurationSec)}`}
+                      onChange={(e) => handleSeekTo(Number(e.target.value))}
                       className="w-full accent-amber-500 cursor-pointer h-2 bg-slate-800 rounded-lg z-10"
                     />
 
