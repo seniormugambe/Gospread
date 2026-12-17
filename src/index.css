@@ -25,6 +25,14 @@
   min-height: 100vh;
 }
 
+.ministry-card-banner {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 58%, #713f12 100%);
+}
+
+.light-theme .ministry-card-banner {
+  background: linear-gradient(135deg, #38bdf8 0%, #818cf8 52%, #ec4899 100%);
+}
+
 /* ☁️ Animated Sunset Cloud Drift & Shimmer */
 @keyframes cloudDriftSlow {
   0% { transform: translateX(-12%) translateY(-2%); }

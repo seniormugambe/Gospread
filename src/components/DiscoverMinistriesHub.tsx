@@ -501,15 +501,8 @@ export default function DiscoverMinistriesHub({
                   className="rounded-3xl bg-slate-900/90 border border-slate-800 hover:border-amber-500/40 transition duration-300 overflow-hidden shadow-xl flex flex-col justify-between group relative"
                 >
                   <div>
-                    {/* Banner Image */}
-                    <div className="relative h-28 w-full overflow-hidden bg-slate-950">
-                      <img
-                        src={ministry.bannerImage}
-                        alt={ministry.name}
-                        className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-slate-900/40 to-transparent" />
-
+                    {/* Themed Banner */}
+                    <div className="ministry-card-banner relative h-28 w-full overflow-hidden">
                       {/* Top Badges */}
                       <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 z-10">
                         {/* Category Pill */}

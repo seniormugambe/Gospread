@@ -1346,7 +1346,10 @@ export default function App() {
     setActiveVideo(null);
     setIsPipDocked(false);
     if (tab === 'profile') openProtectedTab('profile');
-    else if (tab === 'create') openProtectedTab('create');
+    else if (tab === 'create') {
+      setInitialStudioAction('choose');
+      openProtectedTab('create');
+    }
     else setActiveTab(tab);
   };
 
