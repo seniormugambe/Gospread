@@ -406,56 +406,40 @@ export default function App() {
   // Home content comes only from published backend media.
   useEffect(() => {
     let isMounted = true;
-    const loadMedia = async () => {
-      setIsYoutubeLoading(false);
-
+    setIsYoutubeLoading(false);
+    const loadChurches = async () => {
       try {
         const backendChurches = await djangoApi.getChurchLocations();
         if (isMounted) setChurches(backendChurches);
       } catch (e) {
         console.warn('Backend churches notice (home page intentionally empty):', e);
       }
-
-      // Fetch videos and shorts in parallel on initial mount
-      try {
-        const [backendVideos, backendShorts] = await Promise.all([
-          djangoApi.getVideos(),
-          djangoApi.getShorts(),
-        ]);
-        if (isMounted) {
-          setVideoStreams(backendVideos);
-          setShorts(backendShorts);
-        }
-      } catch (e) {
-        console.warn('Backend media notice:', e);
-      }
     };
-
-    void loadMedia();
-    return () => { isMounted = false; };
-  }, []);
-
-  useEffect(() => {
-    let isMounted = true;
     const refreshPlatformVideos = async () => {
       try {
-        const [backendVideos, backendShorts] = await Promise.all([
-          djangoApi.getVideos(),
-          djangoApi.getShorts(),
-        ]);
-        if (isMounted) {
-          setVideoStreams(backendVideos);
-          setShorts(backendShorts);
-        }
+        const backendVideos = await djangoApi.getVideos();
+        if (isMounted) setVideoStreams(backendVideos);
       } catch (error) {
-        console.warn('Live broadcast refresh notice:', error);
+        console.warn('Backend videos notice:', error);
+      }
+    };
+    const refreshShorts = async () => {
+      try {
+        const backendShorts = await djangoApi.getShorts();
+        if (isMounted) setShorts(backendShorts);
+      } catch (error) {
+        console.warn('Backend shorts notice:', error);
       }
     };
 
-    // Run once immediately so the feed populates without waiting 30s
+    void loadChurches();
     void refreshPlatformVideos();
+    void refreshShorts();
 
-    const refreshInterval = window.setInterval(refreshPlatformVideos, 30_000);
+    const refreshInterval = window.setInterval(() => {
+      void refreshPlatformVideos();
+      void refreshShorts();
+    }, 30_000);
     return () => {
       isMounted = false;
       window.clearInterval(refreshInterval);

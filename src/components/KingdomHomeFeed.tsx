@@ -442,7 +442,7 @@ export default function KingdomHomeFeed({
               onClick={() => onOpenShorts?.(short.id)}
               className="group cursor-pointer relative aspect-[9/14] rounded-2xl overflow-hidden bg-slate-950 border border-slate-800/90 hover:border-amber-400/60 shadow-xl transition-all duration-300 hover:scale-[1.02] flex flex-col justify-between p-3"
             >
-              <img src={short.thumbnail} alt={short.title} referrerPolicy="no-referrer" className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+              <img src={short.thumbnail} alt={short.title} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
               <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/40 to-black/60" />
               <div className="relative z-10 flex items-center justify-between gap-1">
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/90 text-slate-950 text-[10px] font-black uppercase tracking-wider shadow"><Zap className="w-2.5 h-2.5 fill-slate-950" />Nugget</span>
