@@ -333,6 +333,27 @@ class AuthenticationTests(APITestCase):
         self.assertIn("If an account exists", response.data["detail"])
         self.assertEqual(mail.outbox, [])
 
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_password_reset_reports_email_delivery_failure(self):
+        User.objects.create_user(
+            username="reset-mail-failure",
+            email="reset-mail-failure@example.com",
+            password="StrongPass123!",
+        )
+
+        with patch("django.core.mail.EmailMultiAlternatives.send", side_effect=OSError("SMTP unavailable")):
+            response = self.client.post(
+                reverse("password-reset"),
+                {"email": "reset-mail-failure@example.com"},
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(
+            response.data["detail"],
+            "Unable to send a password reset email right now. Please try again later.",
+        )
+
     def test_password_reset_rejects_an_invalid_token(self):
         user = User.objects.create_user(
             username="reset-invalid",

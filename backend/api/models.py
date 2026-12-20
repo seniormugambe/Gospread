@@ -305,6 +305,9 @@ class LiveStream(models.Model):
         AUDIO = "audio", "Audio"
 
     class ScheduleType(models.TextChoices):
+        VIDEO = "video", "Video"
+        VIDEO_STREAM = "video_stream", "Video stream"
+        AUDIO_SPACE = "audio_space", "Audio space"
         LIVE_BROADCAST = "live_broadcast", "Live broadcast"
         PRERECORDED_PREMIERE = "prerecorded_premiere", "Prerecorded premiere"
         PRAYER_SUMMIT = "prayer_summit", "Prayer summit"

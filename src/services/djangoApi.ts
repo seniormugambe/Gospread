@@ -257,6 +257,9 @@ export interface CreatorSermonApi {
 }
 
 export type LiveStreamScheduleType =
+  | 'video'
+  | 'video_stream'
+  | 'audio_space'
   | 'live_broadcast'
   | 'prerecorded_premiere'
   | 'prayer_summit';

@@ -47,7 +47,9 @@ import {
   CheckCheck,
   Landmark,
   Trash2,
-  Loader2
+  Loader2,
+  Mic,
+  Music
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { UserSession } from './AuthModal';
@@ -81,8 +83,10 @@ interface KingdomStudioSectionsProps {
   onPrayForRequest: (id: string) => void;
   onAddPrayerRequest: (request: string) => void;
   onTriggerUpload: () => void;
+  onTriggerAudioUpload?: () => void;
   onTriggerShort: () => void;
   onTriggerGoLive: () => void;
+  onTriggerAudioSpace?: () => void;
   onEnterLiveControlRoom: () => void;
   onTriggerSchedule: (schedule?: ScheduledLiveStreamApi) => void;
   scheduleRefreshKey: number;
@@ -111,8 +115,10 @@ export default function KingdomStudioSections({
   onPrayForRequest,
   onAddPrayerRequest,
   onTriggerUpload,
+  onTriggerAudioUpload,
   onTriggerShort,
   onTriggerGoLive,
+  onTriggerAudioSpace,
   onEnterLiveControlRoom,
   onTriggerSchedule,
   scheduleRefreshKey,
@@ -1196,7 +1202,7 @@ export default function KingdomStudioSections({
                 <span>Upcoming Church Broadcasts & Service Schedule</span>
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                Schedule live services or prerecorded video premieres with automatic congregation notification bells.
+                Schedule videos, video streams, Audio Spaces, live services, and prerecorded premieres.
               </p>
             </div>
             <button
@@ -1208,33 +1214,63 @@ export default function KingdomStudioSections({
             </button>
           </div>
 
-          <div className="space-y-3">
-            <div className="p-5 rounded-3xl bg-[#161616] border border-blue-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-lg">
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-[10px] font-bold uppercase">
-                    Armed Premiere
-                  </span>
-                  <span className="text-xs text-slate-400 font-mono">In 2 days, 14 hours</span>
-                </div>
-                <h4 className="text-sm sm:text-base font-black text-white">First Sunday Anointing Service — Covenant of Preservation</h4>
-                <p className="text-xs text-slate-300">Sunday, September 6, 2026 • 9:00 AM EAT</p>
-                <div className="flex items-center gap-2 text-[11px] text-blue-300 font-medium pt-1">
-                  <span>Main Cathedral Sanctuary</span>
-                  <span>•</span>
-                  <span>Ministering: Senior Pastor {ownerName}</span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+            {[
+              { label: 'Video', icon: Film, action: onTriggerUpload, color: 'text-amber-400 border-amber-500/25 bg-amber-500/10' },
+              { label: 'Video Stream', icon: Video, action: onTriggerGoLive, color: 'text-red-400 border-red-500/25 bg-red-500/10' },
+              { label: 'Audio Space', icon: Mic, action: onTriggerAudioSpace, color: 'text-fuchsia-400 border-fuchsia-500/25 bg-fuchsia-500/10' },
+              { label: 'Audio Upload', icon: Music, action: onTriggerAudioUpload, color: 'text-violet-400 border-violet-500/25 bg-violet-500/10' },
+              { label: 'Create Short', icon: Zap, action: onTriggerShort, color: 'text-emerald-400 border-emerald-500/25 bg-emerald-500/10' },
+            ].map(feature => {
+              const FeatureIcon = feature.icon;
+              return (
                 <button
-                  onClick={onTriggerSchedule}
-                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition cursor-pointer"
+                  key={feature.label}
+                  type="button"
+                  onClick={feature.action}
+                  disabled={!feature.action}
+                  className={`rounded-2xl border p-3 text-left transition hover:-translate-y-0.5 hover:border-current disabled:cursor-not-allowed disabled:opacity-50 ${feature.color}`}
                 >
-                  Edit Schedule
+                  <FeatureIcon className="mb-2 h-4 w-4" />
+                  <span className="block text-xs font-black text-white">{feature.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="space-y-3">
+            {isContentLoading ? (
+              <p className="rounded-2xl border border-slate-800 bg-[#161616] p-5 text-center text-xs text-slate-400">
+                Loading scheduled studio features...
+              </p>
+            ) : sampleScheduled.length === 0 ? (
+              <p className="rounded-2xl border border-slate-800 bg-[#161616] p-5 text-center text-xs text-slate-400">
+                No scheduled videos, streams, or Audio Spaces yet.
+              </p>
+            ) : sampleScheduled.map(item => (
+              <div key={`${item.kind}-${item.id}`} className="p-5 rounded-3xl bg-[#161616] border border-blue-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-lg">
+                <div className="flex min-w-0 items-center gap-3">
+                  {item.thumbnail && (
+                    <img src={item.thumbnail} alt="" referrerPolicy="no-referrer" className="h-14 w-20 shrink-0 rounded-xl object-cover" />
+                  )}
+                  <div className="min-w-0 space-y-1">
+                    <span className="inline-block rounded-full bg-blue-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase text-blue-300">
+                      {item.status}
+                    </span>
+                    <h4 className="truncate text-sm sm:text-base font-black text-white">{item.title}</h4>
+                    <p className="text-xs text-slate-300">{item.date}</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => item.kind === 'stream'
+                    ? onTriggerSchedule(item.schedule as ScheduledLiveStreamApi)
+                    : onTriggerSchedule()}
+                  className="shrink-0 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition cursor-pointer"
+                >
+                  {item.kind === 'stream' ? 'Edit Schedule' : 'Manage Media'}
                 </button>
               </div>
-            </div>
+            ))}
           </div>
         </motion.div>
       )}

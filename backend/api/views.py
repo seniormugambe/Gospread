@@ -15,6 +15,7 @@ from botocore.exceptions import ClientError
 from django.contrib.auth.forms import PasswordResetForm
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied as DjangoPermissionDenied, ValidationError as DjangoValidationError
+from django.core.mail import EmailMultiAlternatives
 from django.http import Http404
 from django.core.files import File
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -22,6 +23,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, DecimalField, F, Q, Sum, Value
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
+from django.template import loader
 from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
 from django.utils import timezone
@@ -58,6 +60,26 @@ from .serializers import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class ReportingPasswordResetForm(PasswordResetForm):
+    def send_mail(
+        self,
+        subject_template_name,
+        email_template_name,
+        context,
+        from_email,
+        to_email,
+        html_email_template_name=None,
+    ):
+        subject = loader.render_to_string(subject_template_name, context)
+        subject = "".join(subject.splitlines())
+        body = loader.render_to_string(email_template_name, context)
+        email_message = EmailMultiAlternatives(subject, body, from_email, [to_email])
+        if html_email_template_name is not None:
+            html_email = loader.render_to_string(html_email_template_name, context)
+            email_message.attach_alternative(html_email, "text/html")
+        email_message.send()
 
 try:  # botocore is present when media is stored in S3-compatible storage such as Cloudflare R2.
     from botocore.exceptions import BotoCoreError, ClientError
@@ -757,16 +779,23 @@ class PasswordResetRequestView(generics.GenericAPIView):
         if frontend.scheme not in {"http", "https"} or not frontend.netloc:
             raise ImproperlyConfigured("FRONTEND_URL must be an absolute HTTP or HTTPS URL.")
 
-        form = PasswordResetForm(data={"email": serializer.validated_data["email"]})
+        form = ReportingPasswordResetForm(data={"email": serializer.validated_data["email"]})
         if form.is_valid():
-            form.save(
-                request=request,
-                use_https=frontend.scheme == "https",
-                domain_override=frontend.netloc,
-                email_template_name="api/password_reset_email.txt",
-                subject_template_name="api/password_reset_subject.txt",
-                extra_email_context={"frontend_url": frontend_url},
-            )
+            try:
+                form.save(
+                    request=request,
+                    use_https=frontend.scheme == "https",
+                    domain_override=frontend.netloc,
+                    email_template_name="api/password_reset_email.txt",
+                    subject_template_name="api/password_reset_subject.txt",
+                    extra_email_context={"frontend_url": frontend_url},
+                )
+            except Exception:
+                logger.exception("Unable to deliver password reset email")
+                return Response(
+                    {"detail": "Unable to send a password reset email right now. Please try again later."},
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
 
         return Response({
             "detail": "If an account exists for this email address, a password reset link has been sent."

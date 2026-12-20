@@ -1608,6 +1608,14 @@ export default function CreatePage({
   const handleScheduleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setScheduleSubmitError(null);
+    if (!scheduleTitle.trim()) {
+      setScheduleSubmitError('Enter a title for this schedule.');
+      return;
+    }
+    if (!scheduleSpeaker.trim()) {
+      setScheduleSubmitError('Enter the preacher, presenter, or artiste.');
+      return;
+    }
     const accessToken = djangoApi.getAccessToken() || currentUser?.token;
     if (!accessToken) {
       setScheduleSubmitError('Sign in before scheduling a broadcast.');
@@ -1676,8 +1684,7 @@ export default function CreatePage({
         setIsSubmitted(false);
         setCreatedStream(null);
         setStudioAction('choose');
-        setStudioNavTab('content');
-        setContentSubTab('scheduled');
+        setStudioNavTab('schedule_hub');
         return;
       }
       if (publishActionOption === 'publish_now' && videoVisibility === 'public') {
@@ -2169,11 +2176,15 @@ export default function CreatePage({
             onTriggerUpload={() => {
               startUploadWorkflow('upload');
             }}
+            onTriggerAudioUpload={() => {
+              startUploadWorkflow('audio_upload');
+            }}
             onTriggerShort={() => setStudioAction('short')}
             onTriggerGoLive={() => {
               setStudioAction('live');
               setLiveSetupStep('setup');
             }}
+            onTriggerAudioSpace={() => setStudioAction('audio_space')}
             onEnterLiveControlRoom={() => {
               setStudioAction('live_control_room');
             }}
@@ -2198,6 +2209,16 @@ export default function CreatePage({
                 setScheduleDescription(scheduledItem.description);
               } else {
                 setEditingScheduleId(null);
+                const nextScheduleDate = new Date();
+                nextScheduleDate.setDate(nextScheduleDate.getDate() + 3);
+                setScheduleTitle('');
+                setScheduleSpeaker(ownerName);
+                setScheduleDate(nextScheduleDate.toISOString().split('T')[0]);
+                setScheduleTime('19:00');
+                setScheduleTimezone('Africa/Kampala');
+                setScheduleType('live_broadcast');
+                setScheduleScripture('');
+                setScheduleDescription('');
               }
               setStudioAction('schedule');
             }}
@@ -5208,7 +5229,10 @@ export default function CreatePage({
           {/* Sub-header Navigation */}
           <div className="flex items-center justify-between border-b border-slate-800 pb-3">
             <button
-              onClick={() => setStudioAction('choose')}
+              onClick={() => {
+                setStudioAction('choose');
+                setStudioNavTab('schedule_hub');
+              }}
               className="text-xs font-bold text-slate-400 hover:text-white flex items-center gap-1.5 transition cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -5227,33 +5251,83 @@ export default function CreatePage({
               </p>
             )}
             <div className="bg-[#181818] border border-slate-800 rounded-3xl p-5 sm:p-6 space-y-4">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <CalendarDays className="w-4 h-4 text-blue-400" />
-                Scheduled Premiere Details
-              </h3>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                    <CalendarDays className="w-4 h-4 text-blue-400" />
+                    Schedule Details
+                  </h3>
+                  <p className="mt-1 text-[11px] text-slate-400">Choose what will take place and add the essentials.</p>
+                </div>
+                <span className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-slate-400">
+                  {editingScheduleId ? 'Editing' : 'New schedule'}
+                </span>
+              </div>
+
+              <fieldset>
+                <legend className="mb-2 text-xs font-bold text-slate-300">Scheduled format <span className="text-red-400">*</span></legend>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {[
+                    { value: 'video', label: 'Video', icon: Film, description: 'Recorded release' },
+                    { value: 'video_stream', label: 'Video Stream', icon: Video, description: 'Live video' },
+                    { value: 'audio_space', label: 'Audio Space', icon: Mic, description: 'Live conversation' },
+                    { value: 'live_broadcast', label: 'Live Broadcast', icon: RadioTower, description: 'RTMP service' },
+                    { value: 'prerecorded_premiere', label: 'Video Premiere', icon: Play, description: 'Scheduled playback' },
+                    { value: 'prayer_summit', label: 'Prayer Summit', icon: Globe2, description: 'Global gathering' },
+                  ].map(option => {
+                    const OptionIcon = option.icon;
+                    const isSelected = scheduleType === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => setScheduleType(option.value as LiveStreamScheduleType)}
+                        className={`min-h-20 rounded-2xl border p-3 text-left transition ${
+                          isSelected
+                            ? 'border-blue-400 bg-blue-500/15 ring-1 ring-blue-400/30'
+                            : 'border-slate-800 bg-[#0f0f0f] hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <OptionIcon className={`h-4 w-4 ${isSelected ? 'text-blue-300' : 'text-slate-400'}`} />
+                          {isSelected && <CheckCircle2 className="h-4 w-4 text-blue-300" />}
+                        </div>
+                        <span className="mt-2 block text-xs font-black text-white">{option.label}</span>
+                        <span className="mt-0.5 block text-[10px] text-slate-400">{option.description}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
 
               {/* Title */}
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">
-                  Upcoming Broadcast Title <span className="text-red-400">*</span>
+                  Schedule title <span className="text-red-400">*</span>
                 </label>
                 <input
                   type="text"
                   required
+                  maxLength={220}
                   value={scheduleTitle}
                   onChange={(e) => setScheduleTitle(e.target.value)}
                   placeholder="e.g. Midweek Word & Power Encounter"
                   className="w-full bg-[#0f0f0f] border border-slate-700 focus:border-blue-400 rounded-2xl px-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none"
                 />
+                <p className="mt-1 text-right text-[10px] text-slate-500">{scheduleTitle.length}/220</p>
               </div>
 
               {/* Speaker & Premiere Type */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">Preacher / Artiste</label>
+                  <label className="block text-xs font-bold text-slate-300 mb-1">
+                    Preacher / presenter / artiste <span className="text-red-400">*</span>
+                  </label>
                   <input
                     type="text"
                     required
+                    maxLength={150}
                     value={scheduleSpeaker}
                     onChange={(e) => setScheduleSpeaker(e.target.value)}
                     className="w-full bg-[#0f0f0f] border border-slate-700 focus:border-blue-400 rounded-2xl px-4 py-2.5 text-xs text-white focus:outline-none"
@@ -5261,16 +5335,15 @@ export default function CreatePage({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">Broadcast Type</label>
-                  <select
-                    value={scheduleType}
-                    onChange={(e) => setScheduleType(e.target.value as LiveStreamScheduleType)}
-                    className="w-full bg-[#0f0f0f] border border-slate-700 focus:border-blue-400 rounded-2xl px-4 py-2.5 text-xs text-white focus:outline-none"
-                  >
-                    <option value="live_broadcast">Live Broadcast</option>
-                    <option value="prerecorded_premiere">Prerecorded Video Premiere</option>
-                    <option value="prayer_summit">Global Online Prayer Summit</option>
-                  </select>
+                  <label className="block text-xs font-bold text-slate-300 mb-1">Foundational scripture</label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={scheduleScripture}
+                    onChange={(e) => setScheduleScripture(e.target.value)}
+                    placeholder="e.g. Romans 8:28"
+                    className="w-full bg-[#0f0f0f] border border-slate-700 focus:border-blue-400 rounded-2xl px-4 py-2.5 text-xs text-amber-300 placeholder-slate-500 focus:outline-none"
+                  />
                 </div>
               </div>
 
@@ -5281,6 +5354,7 @@ export default function CreatePage({
                   <input
                     type="date"
                     required
+                    min={new Date().toISOString().split('T')[0]}
                     value={scheduleDate}
                     onChange={(e) => setScheduleDate(e.target.value)}
                     className="w-full bg-[#0f0f0f] border border-slate-700 focus:border-blue-400 rounded-2xl px-4 py-2.5 text-xs text-white focus:outline-none"
@@ -5314,30 +5388,41 @@ export default function CreatePage({
                 </div>
               </div>
 
-              {/* Scripture & Outline */}
+              {/* Outline */}
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">Foundational Scripture</label>
-                <input
-                  type="text"
-                  value={scheduleScripture}
-                  onChange={(e) => setScheduleScripture(e.target.value)}
-                  placeholder="e.g. Romans 8:28"
-                  className="w-full bg-[#0f0f0f] border border-slate-700 focus:border-blue-400 rounded-2xl px-4 py-2.5 text-xs text-amber-300 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">Service Outline / Description</label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-slate-300">Service outline / description</label>
+                  <span className="text-[10px] text-slate-500">{scheduleDescription.length}/2000</span>
+                </div>
                 <textarea
-                  rows={2}
+                  rows={3}
+                  maxLength={2000}
                   value={scheduleDescription}
                   onChange={(e) => setScheduleDescription(e.target.value)}
-                  className="w-full bg-[#0f0f0f] border border-slate-700 focus:border-blue-400 rounded-2xl px-4 py-2.5 text-xs text-white focus:outline-none resize-none"
+                  placeholder="Add context for viewers, an agenda, or what they can expect..."
+                  className="w-full bg-[#0f0f0f] border border-slate-700 focus:border-blue-400 rounded-2xl px-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none resize-none"
                 />
               </div>
 
-              <p className="pt-1 text-[11px] text-slate-500">
-                Follower notifications are not available yet. This schedule will be saved to Creator Studio; it will not start the broadcast automatically.
+              <div className="grid gap-3 rounded-2xl border border-blue-500/20 bg-blue-500/5 p-4 sm:grid-cols-[1fr_auto] sm:items-center">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-blue-300">Schedule preview</p>
+                  <p className="mt-1 truncate text-sm font-black text-white">{scheduleTitle.trim() || 'Untitled schedule'}</p>
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    {scheduleSpeaker.trim() || 'Presenter not set'} · {scheduleDate || 'Date not set'} at {scheduleTime || '--:--'} · {scheduleTimezone}
+                  </p>
+                  {scheduleScripture.trim() && (
+                    <p className="mt-1 text-[11px] font-semibold text-amber-300">{scheduleScripture.trim()}</p>
+                  )}
+                </div>
+                <span className="w-fit rounded-full border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-[10px] font-bold text-blue-200">
+                  {scheduleType.replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase())}
+                </span>
+              </div>
+
+              <p className="flex items-start gap-2 pt-1 text-[11px] leading-relaxed text-slate-500">
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>Saving adds this to Creator Studio. You will still start the broadcast manually; automatic follower notifications are not available yet.</span>
               </p>
             </div>
 
@@ -5345,7 +5430,10 @@ export default function CreatePage({
             <div className="flex items-center justify-between pt-2">
               <button
                 type="button"
-                onClick={() => setStudioAction('choose')}
+                onClick={() => {
+                  setStudioAction('choose');
+                  setStudioNavTab('schedule_hub');
+                }}
                 className="px-4 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition"
               >
                 Cancel

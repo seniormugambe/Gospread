@@ -199,7 +199,7 @@ export interface BroadcastWorkflowState {
   scheduleDate: string;
   scheduleTime: string;
   scheduleTimezone: string;
-  scheduleType: 'live_broadcast' | 'prerecorded_premiere' | 'prayer_summit';
+  scheduleType: 'video' | 'video_stream' | 'audio_space' | 'live_broadcast' | 'prerecorded_premiere' | 'prayer_summit';
   scheduleScripture: string;
   scheduleDescription: string;
 }
