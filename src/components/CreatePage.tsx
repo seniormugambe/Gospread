@@ -635,6 +635,8 @@ export default function CreatePage({
     scheduleType,
     scheduleScripture,
     scheduleDescription,
+    scheduleThumbnailFile,
+    scheduleThumbnailPreviewUrl,
   } = broadcastState;
   const createBroadcastStateSetter = createStateSetter<BroadcastWorkflowState>();
   const setLiveSetupStep = createBroadcastStateSetter(dispatchBroadcastState, 'liveSetupStep');
@@ -670,6 +672,8 @@ export default function CreatePage({
   const setScheduleType = createBroadcastStateSetter(dispatchBroadcastState, 'scheduleType');
   const setScheduleScripture = createBroadcastStateSetter(dispatchBroadcastState, 'scheduleScripture');
   const setScheduleDescription = createBroadcastStateSetter(dispatchBroadcastState, 'scheduleDescription');
+  const setScheduleThumbnailFile = createBroadcastStateSetter(dispatchBroadcastState, 'scheduleThumbnailFile');
+  const setScheduleThumbnailPreviewUrl = createBroadcastStateSetter(dispatchBroadcastState, 'scheduleThumbnailPreviewUrl');
 
   const pendingLiveVideoRef = useRef<VideoStream | null>(null);
   const cameraPreviewRef = useRef<HTMLVideoElement>(null);
@@ -1640,6 +1644,7 @@ export default function CreatePage({
         speaker_name: scheduleSpeaker.trim(),
         scripture_reference: scheduleScripture.trim(),
         schedule_timezone: scheduleTimezone,
+        thumbnail_file: scheduleThumbnailFile || undefined,
       };
       const saved = editingScheduleId
         ? await djangoApi.rescheduleLiveStream(editingScheduleId, payload)
@@ -2207,6 +2212,8 @@ export default function CreatePage({
                 setScheduleType(scheduledItem.schedule_type);
                 setScheduleScripture(scheduledItem.scripture_reference);
                 setScheduleDescription(scheduledItem.description);
+                setScheduleThumbnailFile(null);
+                setScheduleThumbnailPreviewUrl(scheduledItem.thumbnail_url || '');
               } else {
                 setEditingScheduleId(null);
                 const nextScheduleDate = new Date();
@@ -2219,6 +2226,8 @@ export default function CreatePage({
                 setScheduleType('live_broadcast');
                 setScheduleScripture('');
                 setScheduleDescription('');
+                setScheduleThumbnailFile(null);
+                setScheduleThumbnailPreviewUrl('');
               }
               setStudioAction('schedule');
             }}
@@ -5301,6 +5310,74 @@ export default function CreatePage({
                 </div>
               </fieldset>
 
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-300">Notice or post image</label>
+                    <p className="mt-0.5 text-[10px] text-slate-500">Use as a memo, poster, service notice, or cover image.</p>
+                  </div>
+                  {scheduleThumbnailPreviewUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScheduleThumbnailFile(null);
+                        setScheduleThumbnailPreviewUrl('');
+                      }}
+                      className="text-[10px] font-bold text-rose-300 hover:text-rose-200"
+                    >
+                      Remove image
+                    </button>
+                  )}
+                </div>
+                <label className="block cursor-pointer overflow-hidden rounded-2xl border border-dashed border-slate-700 bg-[#0f0f0f] transition hover:border-blue-400/60">
+                  {scheduleThumbnailPreviewUrl ? (
+                    <div className="relative aspect-[16/7] min-h-36">
+                      <img
+                        src={scheduleThumbnailPreviewUrl}
+                        alt="Schedule notice preview"
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
+                      <span className="absolute bottom-3 right-3 rounded-lg bg-slate-950/85 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur">
+                        Change image
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex min-h-36 flex-col items-center justify-center gap-2 px-4 py-6 text-center">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-blue-500/30 bg-blue-500/10 text-blue-300">
+                        <ImageIcon className="h-5 w-5" />
+                      </div>
+                      <span className="text-xs font-black text-white">Add a notice or poster</span>
+                      <span className="text-[10px] text-slate-400">JPG, PNG, GIF, or WebP · Up to 5 MB</span>
+                    </div>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    className="sr-only"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (!file) return;
+                      if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
+                        setScheduleSubmitError('Choose a JPG, PNG, GIF, or WebP image.');
+                        event.target.value = '';
+                        return;
+                      }
+                      if (file.size > 5 * 1024 * 1024) {
+                        setScheduleSubmitError('The schedule image must be no larger than 5 MB.');
+                        event.target.value = '';
+                        return;
+                      }
+                      setScheduleSubmitError(null);
+                      setScheduleThumbnailFile(file);
+                      const reader = new FileReader();
+                      reader.onload = () => setScheduleThumbnailPreviewUrl(typeof reader.result === 'string' ? reader.result : '');
+                      reader.readAsDataURL(file);
+                    }}
+                  />
+                </label>
+              </div>
+
               {/* Title */}
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">
@@ -5405,6 +5482,14 @@ export default function CreatePage({
               </div>
 
               <div className="grid gap-3 rounded-2xl border border-blue-500/20 bg-blue-500/5 p-4 sm:grid-cols-[1fr_auto] sm:items-center">
+                {scheduleThumbnailPreviewUrl && (
+                  <img
+                    src={scheduleThumbnailPreviewUrl}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="h-20 w-full rounded-xl object-cover sm:col-span-2"
+                  />
+                )}
                 <div className="min-w-0">
                   <p className="text-[10px] font-black uppercase tracking-wider text-blue-300">Schedule preview</p>
                   <p className="mt-1 truncate text-sm font-black text-white">{scheduleTitle.trim() || 'Untitled schedule'}</p>

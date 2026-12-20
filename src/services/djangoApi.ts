@@ -1615,7 +1615,21 @@ class DjangoApiClient {
     speaker_name: string;
     scripture_reference: string;
     schedule_timezone: string;
+    thumbnail_file?: File;
   }): Promise<ScheduledLiveStreamApi> {
+    if (schedule.thumbnail_file) {
+      const formData = new FormData();
+      Object.entries(schedule).forEach(([key, value]) => {
+        if (key !== 'thumbnail_file' && value !== undefined && value !== null) {
+          formData.append(key, String(value));
+        }
+      });
+      formData.append('thumbnail_file', schedule.thumbnail_file);
+      return this.request<ScheduledLiveStreamApi>('/streams/schedule/', {
+        method: 'POST',
+        body: formData,
+      });
+    }
     return this.request<ScheduledLiveStreamApi>('/streams/schedule/', {
       method: 'POST',
       body: JSON.stringify(schedule),
@@ -1628,8 +1642,21 @@ class DjangoApiClient {
       ScheduledLiveStreamApi,
       'title' | 'description' | 'scheduled_for' | 'schedule_type' | 'scripture_reference' | 'schedule_timezone'
       | 'speaker_name'
-    >>,
+    >> & { thumbnail_file?: File },
   ): Promise<ScheduledLiveStreamApi> {
+    if (schedule.thumbnail_file) {
+      const formData = new FormData();
+      Object.entries(schedule).forEach(([key, value]) => {
+        if (key !== 'thumbnail_file' && value !== undefined && value !== null) {
+          formData.append(key, String(value));
+        }
+      });
+      formData.append('thumbnail_file', schedule.thumbnail_file);
+      return this.request<ScheduledLiveStreamApi>(
+        `/streams/${encodeURIComponent(String(streamId))}/reschedule/`,
+        { method: 'PATCH', body: formData },
+      );
+    }
     return this.request<ScheduledLiveStreamApi>(
       `/streams/${encodeURIComponent(String(streamId))}/reschedule/`,
       { method: 'PATCH', body: JSON.stringify(schedule) },

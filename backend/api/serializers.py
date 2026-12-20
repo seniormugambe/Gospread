@@ -727,6 +727,13 @@ class LiveStreamSerializer(serializers.ModelSerializer):
 
 
 class LiveStreamScheduleSerializer(serializers.ModelSerializer):
+    thumbnail_file = serializers.FileField(
+        write_only=True,
+        required=False,
+        allow_empty_file=False,
+        validators=[validate_image_upload],
+    )
+
     class Meta:
         model = LiveStream
         fields = (
@@ -737,10 +744,25 @@ class LiveStreamScheduleSerializer(serializers.ModelSerializer):
             "speaker_name",
             "scripture_reference",
             "schedule_timezone",
+            "thumbnail_file",
+            "thumbnail_url",
         )
+        read_only_fields = ("thumbnail_url",)
 
     def validate_schedule_timezone(self, value):
         return _validate_timezone_name(value)
+
+    def create(self, validated_data):
+        thumbnail_file = validated_data.pop("thumbnail_file", None)
+        if thumbnail_file:
+            validated_data["thumbnail_url"] = store_image_upload(self, thumbnail_file, "schedule-images")
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        thumbnail_file = validated_data.pop("thumbnail_file", None)
+        if thumbnail_file:
+            validated_data["thumbnail_url"] = store_image_upload(self, thumbnail_file, "schedule-images")
+        return super().update(instance, validated_data)
 
 
 class LiveStreamChatMessageSerializer(serializers.ModelSerializer):

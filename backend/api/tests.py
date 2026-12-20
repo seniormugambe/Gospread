@@ -2106,6 +2106,30 @@ class DiscoveryAlgorithmTests(APITestCase):
 
 
 class LiveStreamTests(APITestCase):
+    def test_schedule_broadcast_accepts_notice_image(self):
+        host = User.objects.create_user(username="schedule-image-host", email="schedule-image@example.com", password="StrongPass123!")
+        self.client.force_authenticate(user=host)
+
+        response = self.client.post("/api/v1/streams/schedule/", {
+            "title": "Sunday notice",
+            "description": "A scheduled notice",
+            "scheduled_for": (timezone.now() + timedelta(days=2)).isoformat(),
+            "schedule_type": LiveStream.ScheduleType.VIDEO,
+            "speaker_name": "Pastor Grace",
+            "scripture_reference": "Psalm 23",
+            "schedule_timezone": "Africa/Kampala",
+            "thumbnail_file": SimpleUploadedFile(
+                "notice.jpg",
+                b"jpeg-image-bytes",
+                content_type="image/jpeg",
+            ),
+        }, format="multipart")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        stream = LiveStream.objects.get(id=response.data["id"])
+        self.assertTrue(stream.thumbnail_url)
+        self.assertTrue(response.data["thumbnail_url"])
+
     def test_schedule_broadcast_persists_owner_and_schedule_details(self):
         host = User.objects.create_user(username="schedule-host", email="schedule-host@example.com", password="StrongPass123!")
         self.client.force_authenticate(user=host)

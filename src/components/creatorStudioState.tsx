@@ -202,6 +202,8 @@ export interface BroadcastWorkflowState {
   scheduleType: 'video' | 'video_stream' | 'audio_space' | 'live_broadcast' | 'prerecorded_premiere' | 'prayer_summit';
   scheduleScripture: string;
   scheduleDescription: string;
+  scheduleThumbnailFile: File | null;
+  scheduleThumbnailPreviewUrl: string;
 }
 
 export function createInitialBroadcastWorkflowState(ownerName: string): BroadcastWorkflowState {
@@ -241,5 +243,7 @@ export function createInitialBroadcastWorkflowState(ownerName: string): Broadcas
     scheduleType: 'live_broadcast',
     scheduleScripture: '',
     scheduleDescription: '',
+    scheduleThumbnailFile: null,
+    scheduleThumbnailPreviewUrl: '',
   };
 }
