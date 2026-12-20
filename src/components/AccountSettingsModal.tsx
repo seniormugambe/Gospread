@@ -203,7 +203,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
         username: userSession.username || prev.username,
         email: userSession.email || prev.email,
         homeChurch: userSession.churchName || prev.homeChurch,
-        avatarUrl: userSession.avatarUrl || prev.avatarUrl,
+        avatarUrl: userSession.avatarUrl || userSession.avatar || '',
       }));
     }
   }, [userSession]);
@@ -221,7 +221,11 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
     let bio = settings.bio;
     let homeChurch = settings.homeChurch;
     try {
-      if (djangoApi.getAccessToken()) {
+      const hasApiSession = Boolean(djangoApi.getAccessToken());
+      if (avatarFile && !hasApiSession) {
+        throw new Error('Your session has expired. Sign in again to update your profile photo.');
+      }
+      if (hasApiSession) {
         const nameParts = settings.fullName.trim().split(/\s+/).filter(Boolean);
         const role = settings.callingRole === 'Pastor / Church Leader'
           ? 'pastor'
@@ -239,6 +243,9 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
           church_name_update: settings.homeChurch.trim(),
           avatar: avatarFile,
         });
+        if (avatarFile && !profile.avatar_url) {
+          throw new Error('Your profile photo was not saved. Please try uploading it again.');
+        }
         if (profile.avatar_url) avatarUrl = profile.avatar_url;
         fullName = [profile.first_name, profile.last_name].filter(Boolean).join(' ') || profile.username || settings.fullName;
         username = profile.username || settings.username;

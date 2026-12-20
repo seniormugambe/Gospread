@@ -1987,7 +1987,11 @@ export default function App() {
                 onUpdateProfile={async (profile) => {
                   const { avatarFile, ...profileFields } = profile;
                   let persistedProfile: Partial<UserSession> = profileFields;
-                  if (userSession.isLoggedIn) {
+                  const hasApiSession = Boolean(djangoApi.getAccessToken());
+                  if (avatarFile && !hasApiSession) {
+                    throw new Error('Sign in again to update your profile photo.');
+                  }
+                  if (hasApiSession) {
                     const nameParts = (profile.fullName || '').trim().split(/\s+/).filter(Boolean);
                     const updated = await djangoApi.updateMe({
                       username: profile.username,
@@ -1997,6 +2001,9 @@ export default function App() {
                       avatar: avatarFile,
                       avatar_url: avatarFile ? undefined : profile.avatarUrl,
                     });
+                    if (avatarFile && !updated.avatar_url) {
+                      throw new Error('Your profile photo was not saved. Please try uploading it again.');
+                    }
                     persistedProfile = {
                       ...profileFields,
                       username: updated.username,
