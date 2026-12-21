@@ -105,6 +105,21 @@ const POPULAR_PRAYER_TOPICS = [
   { tag: '#MissionsAndOutreach', count: 'Active altar', isHot: false },
 ];
 
+const getPostQuote = (content: string) => {
+  const text = content.replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  if (text.length <= 220) return text;
+
+  const excerpt = text.slice(0, 220);
+  const sentenceEnd = Math.max(
+    excerpt.lastIndexOf('. '),
+    excerpt.lastIndexOf('! '),
+    excerpt.lastIndexOf('? ')
+  );
+
+  return sentenceEnd > 80 ? `${excerpt.slice(0, sentenceEnd + 1).trim()}...` : `${excerpt.trim()}...`;
+};
+
 interface FellowshipCommunityHubProps {
   userSession: UserSession;
   streakDays: number;
@@ -895,6 +910,37 @@ export const FellowshipCommunityHub: React.FC<FellowshipCommunityHubProps> = ({
                       {post.content}
                     </p>
 
+                    {getPostQuote(post.content) && (
+                      <blockquote className="community-quote-card relative overflow-hidden px-4 py-4 sm:px-5 sm:py-5">
+                        <Quote className="absolute right-3 top-3 h-10 w-10 opacity-10" aria-hidden="true" />
+                        <div className="pr-10">
+                          <p className="text-sm sm:text-base font-serif italic leading-relaxed">
+                            "{getPostQuote(post.content)}"
+                          </p>
+                          <footer className="mt-3 flex items-center justify-between gap-3">
+                            <span className="text-[10px] font-bold uppercase tracking-[0.14em] opacity-70">
+                              {post.isAnonymous ? 'Intercessor' : post.authorName}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const quote = `"${getPostQuote(post.content)}" — ${post.isAnonymous ? 'Intercessor' : post.authorName}`;
+                                navigator.clipboard.writeText(quote)
+                                  .then(() => setPrayerNotification('Quote copied to clipboard'))
+                                  .catch(() => setPrayerNotification('Could not copy the quote'));
+                                setTimeout(() => setPrayerNotification(null), 2500);
+                              }}
+                              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold transition hover:opacity-80"
+                              title="Copy quote"
+                            >
+                              <Copy className="h-3 w-3" />
+                              Copy quote
+                            </button>
+                          </footer>
+                        </div>
+                      </blockquote>
+                    )}
+
                     {/* 📖 Illuminated Scripture Card */}
                     {post.scriptureReference && (
                       <div className="relative p-4 rounded-2xl bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/30 space-y-2 overflow-hidden shadow-inner">
@@ -961,7 +1007,7 @@ export const FellowshipCommunityHub: React.FC<FellowshipCommunityHubProps> = ({
 
                     {/* Optional High-Resolution Image */}
                     {post.imageUrl && (
-                      <div className="rounded-2xl overflow-hidden border border-slate-800 max-h-80 bg-slate-950 shadow-md">
+                      <div className="community-photo-frame rounded-2xl overflow-hidden border border-slate-800 max-h-80 bg-slate-950 shadow-md">
                         <img
                           src={post.imageUrl}
                           alt="Post Media"
@@ -1345,7 +1391,7 @@ export const FellowshipCommunityHub: React.FC<FellowshipCommunityHubProps> = ({
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="relative w-full max-w-2xl bg-[#121318] border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-slate-200"
+              className="community-modal-surface relative w-full max-w-2xl bg-[#121318] border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-slate-200"
             >
               {/* Header */}
               <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
