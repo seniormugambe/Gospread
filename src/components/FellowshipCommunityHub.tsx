@@ -518,7 +518,7 @@ export const FellowshipCommunityHub: React.FC<FellowshipCommunityHubProps> = ({
     });
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 lg:px-6 py-4 sm:py-6 space-y-6 text-slate-100">
+    <div className="community-workspace w-full max-w-7xl mx-auto px-3 sm:px-4 lg:px-6 py-4 sm:py-6 space-y-6">
       
       {/* Toast Notification */}
       <AnimatePresence>
@@ -541,7 +541,7 @@ export const FellowshipCommunityHub: React.FC<FellowshipCommunityHubProps> = ({
             <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
             <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-300">Circles</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">Live Praying</h1>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight">Circles</h1>
         </div>
         <span className="flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1.5 text-[10px] font-bold text-emerald-300">
           <Globe className="h-3.5 w-3.5" />
@@ -688,10 +688,67 @@ export const FellowshipCommunityHub: React.FC<FellowshipCommunityHubProps> = ({
       </div>
 
       {/* 🏛️ 4. MAIN 2-COLUMN COMMUNITY GRID */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-[210px_minmax(0,700px)_280px] gap-5 xl:gap-6">
+
+        {/* LEFT EDITORIAL RAIL */}
+        <aside className="community-left-rail hidden lg:flex">
+          <div>
+            <div className="community-rail-title">Circles</div>
+            <nav className="community-rail-nav" aria-label="Circle filters">
+              {[
+                { id: 'all', label: 'Everything', icon: Globe },
+                { id: 'testimony', label: 'Praise Reports', icon: Flame },
+                { id: 'prayer', label: 'Prayer Altar', icon: HandHeart },
+                { id: 'reflection', label: 'Sermon Word', icon: BookOpen },
+                { id: 'discussion', label: 'Discussions', icon: MessageSquare },
+              ].map(tab => {
+                const Icon = tab.icon;
+                const isActive = activeCategory === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveCategory(tab.id as PostCategory);
+                      setActiveStorySpotlight(null);
+                    }}
+                    className={`community-rail-item ${isActive ? 'active' : ''}`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Icon className="h-4 w-4" />
+                      {tab.label}
+                    </span>
+                    {isActive && <span className="community-rail-dot" />}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div>
+            <div className="community-rail-title">Personal Archive</div>
+            <nav className="community-rail-nav" aria-label="Personal community views">
+              <button type="button" className="community-rail-item" onClick={() => setSortBy('popular')}>
+                <span className="flex items-center gap-2"><Award className="h-4 w-4" /> Popular voices</span>
+              </button>
+              <button
+                type="button"
+                className="community-rail-item"
+                onClick={() => setActiveCategory('prayer')}
+              >
+                <span className="flex items-center gap-2"><Bookmark className="h-4 w-4" /> Prayer wall</span>
+              </button>
+            </nav>
+          </div>
+
+          <div className="community-shortcut-card">
+            <div className="community-rail-title px-0">Community</div>
+            <p>Share what God is doing and stand with others in faith.</p>
+          </div>
+        </aside>
         
         {/* LEFT / CENTER: POST FEED (2 Cols on lg) */}
-        <div className="lg:col-span-2 space-y-4">
+        <div className="min-w-0 space-y-4">
           
             {/* Quick Inline Composer Trigger */}
           <div className="p-4 rounded-3xl bg-slate-900/60 border border-white/[0.08] backdrop-blur-xl shadow-lg flex items-center gap-3">
