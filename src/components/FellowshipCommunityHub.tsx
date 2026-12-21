@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   MessageSquare,
   Sparkles,
@@ -34,7 +34,9 @@ import {
   ArrowUpRight,
   Quote,
   SlidersHorizontal,
-  FlameKindling
+  FlameKindling,
+  Download,
+  Image as ImageIcon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { UserSession } from './AuthModal';
@@ -120,6 +122,30 @@ const getPostQuote = (content: string) => {
   return sentenceEnd > 80 ? `${excerpt.slice(0, sentenceEnd + 1).trim()}...` : `${excerpt.trim()}...`;
 };
 
+const wrapCanvasText = (
+  context: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines = 8
+) => {
+  const words = text.split(/\s+/);
+  const lines: string[] = [];
+  let line = '';
+
+  words.forEach(word => {
+    const testLine = line ? `${line} ${word}` : word;
+    if (context.measureText(testLine).width > maxWidth && line) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = testLine;
+    }
+  });
+
+  if (line) lines.push(line);
+  return lines.slice(0, maxLines);
+};
+
 interface FellowshipCommunityHubProps {
   userSession: UserSession;
   streakDays: number;
@@ -196,6 +222,80 @@ export const FellowshipCommunityHub: React.FC<FellowshipCommunityHubProps> = ({
   const [prayerNotification, setPrayerNotification] = useState<string | null>(null);
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
   const [activeStorySpotlight, setActiveStorySpotlight] = useState<string | null>(null);
+  const [quoteCardPost, setQuoteCardPost] = useState<CommunityPost | null>(null);
+  const [quoteCardStyle, setQuoteCardStyle] = useState<'paper' | 'sepia' | 'obsidian'>('paper');
+  const quoteCardCanvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    if (!quoteCardPost || !quoteCardCanvasRef.current) return;
+
+    const canvas = quoteCardCanvasRef.current;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+
+    canvas.width = 1080;
+    canvas.height = 1080;
+
+    const palette = quoteCardStyle === 'sepia'
+      ? { background: '#eae0cf', panel: '#faf4e8', text: '#2c2219', muted: '#7d6b57', accent: '#92400e', border: '#b4895c' }
+      : quoteCardStyle === 'obsidian'
+        ? { background: '#08090d', panel: '#161820', text: '#f4f4f5', muted: '#94a3b8', accent: '#60a5fa', border: '#60a5fa' }
+        : { background: '#eef1f6', panel: '#ffffff', text: '#0f172a', muted: '#64748b', accent: '#1d4ed8', border: '#93c5fd' };
+
+    const gradient = context.createRadialGradient(820, 180, 40, 820, 180, 700);
+    gradient.addColorStop(0, quoteCardStyle === 'obsidian'
+      ? 'rgba(96,165,250,0.22)'
+      : quoteCardStyle === 'sepia'
+        ? 'rgba(217,179,130,0.38)'
+        : 'rgba(147,197,253,0.38)');
+    gradient.addColorStop(1, palette.background);
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+
+    context.fillStyle = palette.panel;
+    context.beginPath();
+    context.roundRect(70, 70, 940, 940, 48);
+    context.fill();
+
+    context.strokeStyle = palette.border;
+    context.lineWidth = 12;
+    context.beginPath();
+    context.roundRect(70, 70, 940, 940, 48);
+    context.stroke();
+
+    context.strokeStyle = quoteCardStyle === 'obsidian'
+      ? 'rgba(224,242,254,0.42)'
+      : 'rgba(255,255,255,0.92)';
+    context.lineWidth = 3;
+    context.beginPath();
+    context.roundRect(82, 82, 916, 916, 40);
+    context.stroke();
+
+    context.fillStyle = palette.accent;
+    context.font = '700 34px Georgia, serif';
+    context.fillText('GOSPREAD  /  CIRCLES', 130, 160);
+
+    context.fillStyle = palette.text;
+    context.font = 'italic 54px Georgia, serif';
+    const quote = getPostQuote(quoteCardPost.content);
+    const quoteLines = wrapCanvasText(context, `"${quote}"`, 820, 10);
+    const lineHeight = 72;
+    const startY = 300 - ((quoteLines.length - 1) * lineHeight) / 2;
+    quoteLines.forEach((line, index) => context.fillText(line, 130, startY + index * lineHeight));
+
+    context.fillStyle = palette.accent;
+    context.fillRect(130, 790, 96, 6);
+    context.fillStyle = palette.text;
+    context.font = '700 30px Arial, sans-serif';
+    context.fillText(quoteCardPost.isAnonymous ? 'INTERCESSOR' : quoteCardPost.authorName.toUpperCase(), 130, 850);
+    context.fillStyle = palette.muted;
+    context.font = '500 24px Arial, sans-serif';
+    context.fillText(quoteCardPost.authorHandle.startsWith('@') ? quoteCardPost.authorHandle : `@${quoteCardPost.authorHandle}`, 130, 892);
+
+    context.fillStyle = palette.accent;
+    context.font = '700 38px Georgia, serif';
+    context.fillText('G', 904, 900);
+  }, [quoteCardPost, quoteCardStyle]);
 
   const handleOpenCreateModal = () => {
     if (!userSession.isLoggedIn) {
@@ -921,21 +1021,32 @@ export const FellowshipCommunityHub: React.FC<FellowshipCommunityHubProps> = ({
                             <span className="text-[10px] font-bold uppercase tracking-[0.14em] opacity-70">
                               {post.isAnonymous ? 'Intercessor' : post.authorName}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const quote = `"${getPostQuote(post.content)}" — ${post.isAnonymous ? 'Intercessor' : post.authorName}`;
-                                navigator.clipboard.writeText(quote)
-                                  .then(() => setPrayerNotification('Quote copied to clipboard'))
-                                  .catch(() => setPrayerNotification('Could not copy the quote'));
-                                setTimeout(() => setPrayerNotification(null), 2500);
-                              }}
-                              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold transition hover:opacity-80"
-                              title="Copy quote"
-                            >
-                              <Copy className="h-3 w-3" />
-                              Copy quote
-                            </button>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setQuoteCardPost(post)}
+                                className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold transition hover:opacity-80"
+                                title="Create quote image"
+                              >
+                                <ImageIcon className="h-3 w-3" />
+                                Image card
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const quote = `"${getPostQuote(post.content)}" — ${post.isAnonymous ? 'Intercessor' : post.authorName}`;
+                                  navigator.clipboard.writeText(quote)
+                                    .then(() => setPrayerNotification('Quote copied to clipboard'))
+                                    .catch(() => setPrayerNotification('Could not copy the quote'));
+                                  setTimeout(() => setPrayerNotification(null), 2500);
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold transition hover:opacity-80"
+                                title="Copy quote"
+                              >
+                                <Copy className="h-3 w-3" />
+                                Copy quote
+                              </button>
+                            </div>
                           </footer>
                         </div>
                       </blockquote>
@@ -1678,6 +1789,98 @@ export const FellowshipCommunityHub: React.FC<FellowshipCommunityHubProps> = ({
               </form>
             </motion.div>
           </div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {quoteCardPost && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Quote image generator"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setQuoteCardPost(null);
+            }}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              className="community-modal-surface w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-3xl border p-4 sm:p-5"
+            >
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold">Quote image card</h3>
+                  <p className="text-xs text-slate-400">Choose a theme and download a 1080 x 1080 PNG.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuoteCardPost(null)}
+                  className="rounded-full border p-2 transition hover:opacity-80"
+                  aria-label="Close quote image generator"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_220px]">
+                <div className="overflow-hidden rounded-2xl border bg-black/10 p-2">
+                  <canvas
+                    ref={quoteCardCanvasRef}
+                    className="block h-auto w-full rounded-xl"
+                    aria-label="Generated quote card preview"
+                  />
+                </div>
+
+                <div className="space-y-4">
+                  <div>
+                    <label className="mb-2 block text-xs font-bold">Card theme</label>
+                    <div className="grid grid-cols-3 gap-2 md:grid-cols-1">
+                      {(['paper', 'sepia', 'obsidian'] as const).map(style => (
+                        <button
+                          key={style}
+                          type="button"
+                          onClick={() => setQuoteCardStyle(style)}
+                          className={`rounded-xl border px-3 py-2 text-xs font-bold capitalize transition ${
+                            quoteCardStyle === style ? 'ring-2 ring-sky-400' : 'hover:opacity-80'
+                          }`}
+                        >
+                          {style}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const canvas = quoteCardCanvasRef.current;
+                      if (!canvas) return;
+                      canvas.toBlob(blob => {
+                        if (!blob) return;
+                        const url = URL.createObjectURL(blob);
+                        const link = document.createElement('a');
+                        link.href = url;
+                        link.download = `gospread-quote-${quoteCardPost.id}.png`;
+                        link.click();
+                        URL.revokeObjectURL(url);
+                        setPrayerNotification('Quote image downloaded');
+                        setTimeout(() => setPrayerNotification(null), 2500);
+                      }, 'image/png');
+                    }}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 py-3 text-xs font-black text-white shadow-lg transition hover:bg-sky-400"
+                  >
+                    <Download className="h-4 w-4" />
+                    Download PNG
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
         )}
       </AnimatePresence>
 
