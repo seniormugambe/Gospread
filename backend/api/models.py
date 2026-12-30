@@ -1,4 +1,5 @@
 import uuid
+from datetime import time
 
 from django.contrib.auth.models import AbstractUser
 from django.conf import settings
@@ -182,10 +183,30 @@ class FollowPreference(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="follow_preferences")
     church = models.ForeignKey(Church, on_delete=models.CASCADE, related_name="follow_preferences")
     bell_mode = models.CharField(max_length=12, choices=BellMode.choices, default=BellMode.ALL)
+    last_daily_digest_at = models.DateTimeField(null=True, blank=True)
+    last_weekly_digest_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         unique_together = ("user", "church")
+
+
+class NotificationPreference(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="notification_preferences",
+    )
+    live_broadcast_alerts = models.BooleanField(default=True)
+    daily_rhema_alerts = models.BooleanField(default=True)
+    morning_reminder_time = models.TimeField(default=time(hour=6, minute=30))
+    prayer_update_alerts = models.BooleanField(default=True)
+    social_activity_alerts = models.BooleanField(default=True)
+    giving_receipt_emails = models.BooleanField(default=True)
+    weekly_spiritual_digest = models.BooleanField(default=True)
+    last_daily_rhema_at = models.DateTimeField(null=True, blank=True)
+    last_weekly_digest_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
 
 class Notification(models.Model):
@@ -194,8 +215,22 @@ class Notification(models.Model):
         NEW_CONTENT = "new_content", "New content"
         EVENT = "event", "Church event"
         ACCOUNT = "account", "Account"
+        DAILY_DIGEST = "daily_digest", "Daily highlights"
+        WEEKLY_DIGEST = "weekly_digest", "Weekly highlights"
+        SOCIAL_LIKE = "social_like", "Social reaction"
+        COMMENT = "comment", "Comment"
+        PRAYER = "prayer", "Prayer"
+        FOLLOW = "follow", "Follow"
+        BOOKMARK = "bookmark", "Bookmark"
 
     recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications")
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="activity_notifications",
+    )
     church = models.ForeignKey(Church, on_delete=models.SET_NULL, null=True, blank=True, related_name="notifications")
     kind = models.CharField(max_length=20, choices=Kind.choices)
     title = models.CharField(max_length=180)

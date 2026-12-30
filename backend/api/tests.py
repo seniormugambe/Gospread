@@ -24,11 +24,11 @@ from rest_framework.test import APITestCase
 
 from .models import (
     AudioSpace, AudioSpaceParticipant, Church, ChurchEvent, CommunityPost, Donation, FeedbackSubmission, GivingFund, LiveStream,
-    DiscoveryImpression, FollowPreference, Notification, OnboardingProfile, PaymentGatewayCheckout, PlaybackEvent, PlaybackSession, Scripture, Sermon,
+    DiscoveryImpression, FollowPreference, Notification, NotificationPreference, OnboardingProfile, PaymentGatewayCheckout, PlaybackEvent, PlaybackSession, Scripture, Sermon,
     SermonShort, SermonUploadSession, User, VerificationApplication, VerificationStatusHistory,
 )
 from .verification import email_verification_token_generator
-from .views import _delete_uploaded_files, _notify_followers
+from .views import _delete_uploaded_files, _generate_personalized_summaries, _notify_followers
 
 
 class NotificationTests(APITestCase):
@@ -55,6 +55,12 @@ class NotificationTests(APITestCase):
         self.assertEqual(preference.status_code, status.HTTP_200_OK)
         self.assertEqual(preference.data["bell_mode"], "none")
 
+        account_preferences = NotificationPreference.objects.create(
+            user=self.follower,
+            daily_rhema_alerts=False,
+        )
+        self.assertTrue(account_preferences.pk)
+
         Notification.objects.create(
             recipient=self.follower,
             church=self.church,
@@ -71,6 +77,25 @@ class NotificationTests(APITestCase):
         self.assertEqual(read.status_code, status.HTTP_200_OK)
         inbox = self.client.get("/api/v1/notifications/")
         self.assertEqual(inbox.data["unread_count"], 0)
+
+    def test_notification_preferences_api(self):
+        self.client.force_authenticate(self.follower)
+        response = self.client.patch(
+            "/api/v1/notifications/preferences/",
+            {
+                "daily_rhema_alerts": False,
+                "prayer_update_alerts": False,
+                "live_broadcast_alerts": False,
+                "morning_reminder_time": "07:15",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        preference = NotificationPreference.objects.get(user=self.follower)
+        self.assertFalse(preference.daily_rhema_alerts)
+        self.assertFalse(preference.prayer_update_alerts)
+        self.assertFalse(preference.live_broadcast_alerts)
+        self.assertEqual(preference.morning_reminder_time.strftime("%H:%M"), "07:15")
 
     def test_muted_follower_does_not_receive_published_content_notification(self):
         self.church.followers.add(self.follower)
@@ -94,6 +119,94 @@ class NotificationTests(APITestCase):
             body=sermon.title,
         )
         self.assertFalse(Notification.objects.filter(recipient=self.follower).exists())
+
+    def test_personalized_follower_does_not_receive_immediate_notification(self):
+        self.church.followers.add(self.follower)
+        FollowPreference.objects.create(
+            user=self.follower,
+            church=self.church,
+            bell_mode=FollowPreference.BellMode.PERSONALIZED,
+        )
+        sermon = Sermon.objects.create(
+            church=self.church,
+            speaker="Pastor",
+            title="Highlighted sermon",
+            is_published=True,
+            published_at=timezone.now(),
+            visibility="public",
+        )
+        _notify_followers(
+            self.church,
+            kind=Notification.Kind.NEW_CONTENT,
+            title="New sermon",
+            body=sermon.title,
+            link=f"/video/{sermon.pk}",
+        )
+        self.assertFalse(Notification.objects.filter(recipient=self.follower).exists())
+
+    def test_personalized_follower_receives_daily_and_weekly_summaries(self):
+        self.church.followers.add(self.follower)
+        FollowPreference.objects.create(
+            user=self.follower,
+            church=self.church,
+            bell_mode=FollowPreference.BellMode.PERSONALIZED,
+        )
+        sermon = Sermon.objects.create(
+            church=self.church,
+            speaker="Pastor",
+            title="Highlighted sermon",
+            is_published=True,
+            published_at=timezone.now(),
+            visibility="public",
+            is_featured=True,
+        )
+
+        _generate_personalized_summaries(self.follower)
+
+        summaries = Notification.objects.filter(
+            recipient=self.follower,
+            kind__in=[
+                Notification.Kind.DAILY_DIGEST,
+                Notification.Kind.WEEKLY_DIGEST,
+            ],
+        )
+        self.assertEqual(summaries.count(), 2)
+        self.assertTrue(summaries.filter(kind=Notification.Kind.DAILY_DIGEST, body__contains=sermon.title).exists())
+        self.assertTrue(summaries.filter(kind=Notification.Kind.WEEKLY_DIGEST, body__contains=sermon.title).exists())
+
+    def test_follow_and_comment_create_activity_notifications(self):
+        post = CommunityPost.objects.create(
+            author=self.follower,
+            church=self.church,
+            category=CommunityPost.Category.TESTIMONY,
+            title="My testimony",
+            content="Faith lifted me.",
+        )
+
+        self.client.force_authenticate(self.owner)
+        comment = self.client.post(
+            f"/api/v1/community/posts/{post.pk}/comment/",
+            {"content": "Praise God!"},
+            format="json",
+        )
+        self.assertEqual(comment.status_code, status.HTTP_201_CREATED)
+        activity = Notification.objects.filter(
+            recipient=self.follower,
+            kind=Notification.Kind.COMMENT,
+        ).first()
+        self.assertIsNotNone(activity)
+        self.assertEqual(activity.actor, self.owner)
+        self.assertIn("commented", activity.title)
+
+        self.client.force_authenticate(self.follower)
+        follow = self.client.post("/api/v1/churches/grace-church/follow/")
+        self.assertEqual(follow.status_code, status.HTTP_200_OK)
+        follow_activity = Notification.objects.filter(
+            recipient=self.owner,
+            kind=Notification.Kind.FOLLOW,
+        ).first()
+        self.assertIsNotNone(follow_activity)
+        self.assertEqual(follow_activity.actor, self.follower)
 
 
 class PublicProfileTests(APITestCase):

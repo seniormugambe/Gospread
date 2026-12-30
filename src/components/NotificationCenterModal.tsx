@@ -1,6 +1,6 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bell, BellRing, CalendarDays, CheckCheck, Newspaper, X } from 'lucide-react';
+import { Bell, BellRing, Bookmark, CalendarDays, CheckCheck, Heart, MessageCircle, Newspaper, UserPlus, X } from 'lucide-react';
 import { GospreadNotification } from '../services/djangoApi';
 
 interface NotificationCenterModalProps {
@@ -17,6 +17,12 @@ const NotificationIcon = ({ kind }: { kind: GospreadNotification['kind'] }) => {
   if (kind === 'live_started') return <BellRing className="w-4 h-4 text-amber-400" />;
   if (kind === 'event') return <CalendarDays className="w-4 h-4 text-sky-400" />;
   if (kind === 'new_content') return <Newspaper className="w-4 h-4 text-emerald-400" />;
+  if (kind === 'daily_digest' || kind === 'weekly_digest') return <Newspaper className="w-4 h-4 text-violet-400" />;
+  if (kind === 'social_like') return <Heart className="w-4 h-4 text-rose-400" />;
+  if (kind === 'comment') return <MessageCircle className="w-4 h-4 text-sky-400" />;
+  if (kind === 'prayer') return <BellRing className="w-4 h-4 text-amber-400" />;
+  if (kind === 'follow') return <UserPlus className="w-4 h-4 text-emerald-400" />;
+  if (kind === 'bookmark') return <Bookmark className="w-4 h-4 text-violet-400" />;
   return <Bell className="w-4 h-4 text-slate-400" />;
 };
 

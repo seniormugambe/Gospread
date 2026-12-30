@@ -286,18 +286,29 @@ export type NotificationBellMode = 'all' | 'personalized' | 'none';
 
 export interface GospreadNotification {
   id: number;
-  kind: 'live_started' | 'new_content' | 'event' | 'account';
+  kind: 'live_started' | 'new_content' | 'event' | 'account' | 'daily_digest' | 'weekly_digest' | 'social_like' | 'comment' | 'prayer' | 'follow' | 'bookmark';
   title: string;
   body: string;
   link: string;
   is_read: boolean;
   created_at: string;
   church: string | null;
+  actor: string | null;
 }
 
 export interface NotificationInboxApi {
   unread_count: number;
   notifications: GospreadNotification[];
+}
+
+export interface NotificationPreferenceApi {
+  live_broadcast_alerts: boolean;
+  daily_rhema_alerts: boolean;
+  morning_reminder_time: string;
+  prayer_update_alerts: boolean;
+  social_activity_alerts: boolean;
+  giving_receipt_emails: boolean;
+  weekly_spiritual_digest: boolean;
 }
 
 // Machine-readable code the backend sends when the unfinished-upload limit is hit.
@@ -1925,6 +1936,19 @@ class DjangoApiClient {
     return await this.request<NotificationInboxApi>('/notifications/');
   }
 
+  public async getNotificationPreferences(): Promise<NotificationPreferenceApi> {
+    return await this.request<NotificationPreferenceApi>('/notifications/preferences/');
+  }
+
+  public async updateNotificationPreferences(
+    preferences: Partial<NotificationPreferenceApi>,
+  ): Promise<NotificationPreferenceApi> {
+    return await this.request<NotificationPreferenceApi>('/notifications/preferences/', {
+      method: 'PATCH',
+      body: JSON.stringify(preferences),
+    });
+  }
+
   public async markNotificationRead(notificationId: number): Promise<{ ok: boolean }> {
     return await this.request<{ ok: boolean }>(`/notifications/${notificationId}/read/`, {
       method: 'POST',
@@ -1935,6 +1959,59 @@ class DjangoApiClient {
     return await this.request<{ ok: boolean }>('/notifications/read-all/', {
       method: 'POST',
     });
+  }
+
+  public async streamNotifications(
+    onInbox: (inbox: NotificationInboxApi) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    let token = this.getAccessToken();
+    if (!token) throw new Error('Authentication required.');
+
+    const openStream = async (authToken: string) => fetch(
+      `${this.baseUrl}/notifications/stream/`,
+      {
+        method: 'GET',
+        headers: {
+          Accept: 'text/event-stream',
+          Authorization: `Bearer ${authToken}`,
+        },
+        signal,
+      },
+    );
+
+    let response = await openStream(token);
+    if (response.status === 401) {
+      const refreshedToken = await this.refreshAccessToken();
+      if (!refreshedToken) throw new Error('Your session has expired.');
+      token = refreshedToken;
+      response = await openStream(token);
+    }
+    if (!response.ok || !response.body) {
+      throw new Error(`Notification stream failed with HTTP ${response.status}.`);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const events = buffer.split('\n\n');
+      buffer = events.pop() || '';
+      for (const event of events) {
+        const dataLine = event
+          .split('\n')
+          .find(line => line.startsWith('data: '));
+        if (!dataLine) continue;
+        try {
+          onInbox(JSON.parse(dataLine.slice(6)) as NotificationInboxApi);
+        } catch (error) {
+          console.warn('Could not parse notification stream update:', error);
+        }
+      }
+    }
   }
 
   public async getChurchLocations(query?: string): Promise<ChurchLocation[]> {

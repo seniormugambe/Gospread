@@ -430,7 +430,7 @@ export default function MinistryDigitalHome({
                     <div className="absolute right-0 mt-2 w-48 bg-slate-950 border border-slate-800 rounded-2xl shadow-2xl p-1.5 z-30 text-xs">
                       {[
                         { id: 'all', label: 'All Live Services', icon: BellRing, sub: 'Immediate broadcast alerts' },
-                        { id: 'personalized', label: 'Highlights', icon: Bell, sub: 'Weekly sermon digests' },
+                        { id: 'personalized', label: 'Highlights', icon: Bell, sub: 'Daily and weekly digests' },
                         { id: 'none', label: 'Muted', icon: BellOff, sub: 'Turn off notifications' },
                       ].map(opt => {
                         const Icon = opt.icon;

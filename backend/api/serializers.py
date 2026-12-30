@@ -21,6 +21,7 @@ from . import onboarding
 from .models import (
     AudioSpace, Church, ChurchEvent, CommunityComment, CommunityPost, Donation, FeedbackSubmission, GivingFund,
     LiveStream, LiveStreamChatMessage, PayoutAccount, PrayerComment, PrayerRequest, PaymentGatewayCheckout,
+    NotificationPreference,
     SavedSermon, Scripture, Sermon, SermonShort, User, WatchProgress, WorshipSlide,
     VerificationApplication, VerificationStatusHistory, WorshipSong,
 )
@@ -123,6 +124,20 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_creator_type(self, user):
         return {User.Role.PASTOR: "church", User.Role.ARTISTE: "artiste", User.Role.CREATOR: "creator"}.get(user.role)
+
+
+class NotificationPreferenceSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = NotificationPreference
+        fields = (
+            "live_broadcast_alerts",
+            "daily_rhema_alerts",
+            "morning_reminder_time",
+            "prayer_update_alerts",
+            "social_activity_alerts",
+            "giving_receipt_emails",
+            "weekly_spiritual_digest",
+        )
 
 
 class PublicProfileMediaSerializer(serializers.ModelSerializer):

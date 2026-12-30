@@ -208,6 +208,28 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
     }
   }, [userSession]);
 
+  useEffect(() => {
+    if (!isOpen || !djangoApi.getAccessToken()) return;
+    let active = true;
+    void djangoApi.getNotificationPreferences()
+      .then((preferences) => {
+        if (!active) return;
+        setSettings((current) => ({
+          ...current,
+          liveBroadcastAlerts: preferences.live_broadcast_alerts,
+          morningMannaAlerts: preferences.daily_rhema_alerts,
+          morningReminderTime: preferences.morning_reminder_time,
+          prayerUpdateAlerts: preferences.prayer_update_alerts,
+          givingReceiptEmails: preferences.giving_receipt_emails,
+          weeklySpiritualDigest: preferences.weekly_spiritual_digest,
+        }));
+      })
+      .catch((error) => console.warn('Could not load notification preferences:', error));
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const handleSaveSettings = async (e?: React.FormEvent) => {
@@ -251,6 +273,14 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
         username = profile.username || settings.username;
         bio = profile.bio || '';
         homeChurch = profile.church_name || settings.homeChurch;
+        await djangoApi.updateNotificationPreferences({
+          live_broadcast_alerts: settings.liveBroadcastAlerts,
+          daily_rhema_alerts: settings.morningMannaAlerts,
+          morning_reminder_time: settings.morningReminderTime,
+          prayer_update_alerts: settings.prayerUpdateAlerts,
+          giving_receipt_emails: settings.givingReceiptEmails,
+          weekly_spiritual_digest: settings.weeklySpiritualDigest,
+        });
         setAvatarFile(null);
       }
       const nextSettings = { ...settings, fullName, username, bio, homeChurch, avatarUrl };

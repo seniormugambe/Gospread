@@ -1,7 +1,9 @@
 import base64
 import binascii
+import json
 import logging
 import math
+from datetime import time as datetime_time
 from pathlib import Path
 import re
 import smtplib
@@ -16,7 +18,7 @@ from django.contrib.auth.forms import PasswordResetForm
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied as DjangoPermissionDenied, ValidationError as DjangoValidationError
 from django.core.mail import EmailMultiAlternatives
-from django.http import Http404
+from django.http import Http404, StreamingHttpResponse
 from django.core.files import File
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
@@ -39,7 +41,7 @@ from livekit import api as livekit_api
 from livekit.protocol import models as livekit_models
 from .models import (
     AudioSpace, AudioSpaceParticipant, Church, ChurchEvent, CommunityComment, CommunityPost, DiscoveryImpression, Donation, FeedbackSubmission, GivingFund,
-    FollowPreference, LiveStream, LiveStreamChatMessage, LiveStreamViewer, Notification, PaymentGatewayCheckout, PayoutAccount, PrayerComment,
+    FollowPreference, LiveStream, LiveStreamChatMessage, LiveStreamViewer, Notification, NotificationPreference, PaymentGatewayCheckout, PayoutAccount, PrayerComment,
     OnboardingProfile, PlaybackEvent, PlaybackSession, PrayerRequest, Scripture, SavedSermon, Sermon, SermonShort, SermonUploadSession,
     User, VerificationApplication, VerificationStatusHistory, WatchProgress, WorshipSong,
 )
@@ -50,7 +52,7 @@ from .verification import email_verification_token_generator, send_email_verific
 from .serializers import (
     AudioSpaceSerializer, ChurchEventSerializer, ChurchSerializer, CommunityCommentSerializer, CommunityPostSerializer, DonationCheckoutSerializer, DonationSerializer,
     FeedbackSubmissionSerializer, GivingFundSerializer, LiveStreamChatMessageSerializer, LiveStreamScheduleSerializer, LiveStreamSerializer, PaymentGatewayCheckoutSerializer, PayoutAccountSerializer,
-    OnboardingSerializer, PrayerCommentSerializer, PrayerRequestSerializer, SavedSermonSerializer, ChangePasswordSerializer,
+    OnboardingSerializer, NotificationPreferenceSerializer, PrayerCommentSerializer, PrayerRequestSerializer, SavedSermonSerializer, ChangePasswordSerializer,
     GospreadTokenSerializer, PasswordResetConfirmSerializer, PasswordResetRequestSerializer,
     PlaybackHeartbeatSerializer, PublicUserProfileSerializer, ScriptureSerializer, SermonSerializer, SermonShortSerializer,
     SermonUploadInitSerializer,
@@ -150,9 +152,11 @@ class NotificationListView(generics.ListAPIView):
     pagination_class = None
 
     def get_queryset(self):
-        return Notification.objects.filter(recipient=self.request.user).select_related("church")
+        return Notification.objects.filter(recipient=self.request.user).select_related("church", "actor")
 
     def list(self, request, *args, **kwargs):
+        _generate_daily_rhema(request.user)
+        _generate_personalized_summaries(request.user)
         queryset = self.get_queryset()
         unread_count = queryset.filter(is_read=False).count()
         notifications = queryset[:100]
@@ -168,10 +172,69 @@ class NotificationListView(generics.ListAPIView):
                     "is_read": item.is_read,
                     "created_at": item.created_at,
                     "church": item.church.name if item.church else None,
+                    "actor": (
+                        (item.actor.get_full_name() or item.actor.username)
+                        if item.actor
+                        else None
+                    ),
                 }
                 for item in notifications
             ],
         })
+
+
+class NotificationStreamView(generics.GenericAPIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        def event_stream():
+            while True:
+                _generate_daily_rhema(request.user)
+                _generate_personalized_summaries(request.user)
+                queryset = Notification.objects.filter(
+                    recipient=request.user
+                ).select_related("church", "actor")
+                notifications = queryset[:100]
+                payload = {
+                    "unread_count": queryset.filter(is_read=False).count(),
+                    "notifications": [
+                        {
+                            "id": item.id,
+                            "kind": item.kind,
+                            "title": item.title,
+                            "body": item.body,
+                            "link": item.link,
+                            "is_read": item.is_read,
+                            "created_at": item.created_at,
+                            "church": item.church.name if item.church else None,
+                            "actor": (
+                                (item.actor.get_full_name() or item.actor.username)
+                                if item.actor
+                                else None
+                            ),
+                        }
+                        for item in notifications
+                    ],
+                }
+                yield f"data: {json.dumps(payload, default=str)}\n\n"
+                time.sleep(5)
+
+        response = StreamingHttpResponse(
+            event_stream(),
+            content_type="text/event-stream",
+        )
+        response["Cache-Control"] = "no-cache"
+        response["X-Accel-Buffering"] = "no"
+        return response
+
+
+class NotificationPreferenceView(generics.RetrieveUpdateAPIView):
+    permission_classes = [permissions.IsAuthenticated]
+    serializer_class = NotificationPreferenceSerializer
+
+    def get_object(self):
+        preference, _ = NotificationPreference.objects.get_or_create(user=self.request.user)
+        return preference
 
 
 class NotificationReadView(generics.GenericAPIView):
@@ -271,7 +334,7 @@ def _uploader_display_name(user):
 
 
 def _notify_followers(church, *, kind, title, body="", link="", dedup_key=None):
-    """Create one in-app notification per follower who has not muted this church."""
+    """Create immediate notifications for followers using all-live alerts."""
     if church is None:
         return
 
@@ -283,8 +346,18 @@ def _notify_followers(church, *, kind, title, body="", link="", dedup_key=None):
         ).values_list("user_id", "bell_mode")
     )
     for follower in followers.iterator():
+        account_preferences = NotificationPreference.objects.filter(user=follower).first()
+        if (
+            kind == Notification.Kind.LIVE_STARTED
+            and account_preferences
+            and not account_preferences.live_broadcast_alerts
+        ):
+            continue
         bell_mode = preference_map.get(follower.id, FollowPreference.BellMode.ALL)
-        if bell_mode == FollowPreference.BellMode.NONE:
+        if bell_mode in {
+            FollowPreference.BellMode.NONE,
+            FollowPreference.BellMode.PERSONALIZED,
+        }:
             continue
         Notification.objects.get_or_create(
             recipient=follower,
@@ -297,6 +370,162 @@ def _notify_followers(church, *, kind, title, body="", link="", dedup_key=None):
                 "link": link,
             },
         )
+
+
+def _notify_activity(recipient, actor, *, kind, title, body="", link="", church=None, dedup_key=None):
+    if recipient is None or actor is None or recipient.pk == actor.pk:
+        return
+    account_preferences = NotificationPreference.objects.filter(user=recipient).first()
+    if kind == Notification.Kind.PRAYER and account_preferences and not account_preferences.prayer_update_alerts:
+        return
+    if kind in {
+        Notification.Kind.SOCIAL_LIKE,
+        Notification.Kind.COMMENT,
+        Notification.Kind.FOLLOW,
+        Notification.Kind.BOOKMARK,
+    } and account_preferences and not account_preferences.social_activity_alerts:
+        return
+    Notification.objects.get_or_create(
+        recipient=recipient,
+        dedup_key=dedup_key,
+        defaults={
+            "actor": actor,
+            "church": church,
+            "kind": kind,
+            "title": title,
+            "body": body,
+            "link": link,
+        },
+    )
+
+
+def _generate_daily_rhema(user, now=None):
+    now = now or timezone.now()
+    preferences, _ = NotificationPreference.objects.get_or_create(user=user)
+    if not preferences.daily_rhema_alerts:
+        return
+    if preferences.last_daily_rhema_at and preferences.last_daily_rhema_at.date() == now.date():
+        return
+    reminder_time = preferences.morning_reminder_time
+    if isinstance(reminder_time, str):
+        reminder_time = datetime_time.fromisoformat(reminder_time)
+    if now.time().replace(tzinfo=None) < reminder_time:
+        return
+    scripture = Scripture.objects.filter(is_active=True).order_by("?").first()
+    if scripture is None:
+        return
+    Notification.objects.get_or_create(
+        recipient=user,
+        dedup_key=f"daily-rhema-{now.date().isoformat()}",
+        defaults={
+            "kind": Notification.Kind.ACCOUNT,
+            "title": "Daily Rhema",
+            "body": f"{scripture.reference} — {scripture.text}",
+            "link": "/",
+        },
+    )
+    preferences.last_daily_rhema_at = now
+    preferences.save(update_fields=("last_daily_rhema_at",))
+
+
+def _generate_personalized_summaries(user, now=None):
+    """Generate due daily and weekly summaries for personalized followers."""
+    now = now or timezone.now()
+    preferences = FollowPreference.objects.filter(
+        user=user,
+        bell_mode=FollowPreference.BellMode.PERSONALIZED,
+    ).select_related("church")
+
+    for preference in preferences.iterator():
+        church = preference.church
+        account_preferences, _ = NotificationPreference.objects.get_or_create(user=user)
+
+        if (
+            account_preferences
+            and account_preferences.daily_rhema_alerts
+            and (preference.last_daily_digest_at is None or now - preference.last_daily_digest_at >= timedelta(days=1))
+        ):
+            start = preference.last_daily_digest_at or now - timedelta(days=1)
+            sermons = Sermon.objects.filter(
+                church=church,
+                is_published=True,
+                visibility="public",
+                published_at__gte=start,
+                published_at__lte=now,
+            ).order_by("-is_featured", "-view_count", "-published_at")[:5]
+            streams = LiveStream.objects.filter(
+                church=church,
+                status__in=(LiveStream.Status.LIVE, LiveStream.Status.ENDED),
+                started_at__gte=start,
+                started_at__lte=now,
+            ).order_by("-is_featured", "-viewer_count", "-started_at")[:5]
+            if sermons or streams:
+                sermon_count = len(sermons)
+                stream_count = len(streams)
+                parts = []
+                if sermon_count:
+                    parts.append(f"{sermon_count} new sermon{'s' if sermon_count != 1 else ''}")
+                if stream_count:
+                    parts.append(f"{stream_count} broadcast{'s' if stream_count != 1 else ''}")
+                titles = [sermon.title for sermon in sermons[:3]]
+                titles.extend(stream.title for stream in streams[:2])
+                Notification.objects.get_or_create(
+                    recipient=user,
+                    dedup_key=f"daily-highlight-{church.pk}-{now.date().isoformat()}",
+                    defaults={
+                        "church": church,
+                        "kind": Notification.Kind.DAILY_DIGEST,
+                        "title": f"Daily highlights from {church.name}",
+                        "body": f"{' and '.join(parts)}. {' · '.join(titles)}",
+                        "link": "/discover",
+                    },
+                )
+            preference.last_daily_digest_at = now
+
+        if (
+            account_preferences
+            and account_preferences.weekly_spiritual_digest
+            and (preference.last_weekly_digest_at is None or now - preference.last_weekly_digest_at >= timedelta(days=7))
+        ):
+            start = preference.last_weekly_digest_at or now - timedelta(days=7)
+            sermons = Sermon.objects.filter(
+                church=church,
+                is_published=True,
+                visibility="public",
+                published_at__gte=start,
+                published_at__lte=now,
+            ).order_by("-is_featured", "-view_count", "-published_at")[:5]
+            streams = LiveStream.objects.filter(
+                church=church,
+                status__in=(LiveStream.Status.LIVE, LiveStream.Status.ENDED),
+                started_at__gte=start,
+                started_at__lte=now,
+            ).order_by("-is_featured", "-viewer_count", "-started_at")[:5]
+            if sermons or streams:
+                sermon_count = len(sermons)
+                stream_count = len(streams)
+                parts = []
+                if sermon_count:
+                    parts.append(f"{sermon_count} sermon{'s' if sermon_count != 1 else ''}")
+                if stream_count:
+                    parts.append(f"{stream_count} broadcast{'s' if stream_count != 1 else ''}")
+                titles = [sermon.title for sermon in sermons[:3]]
+                titles.extend(stream.title for stream in streams[:2])
+                iso_year, iso_week, _ = now.isocalendar()
+                Notification.objects.get_or_create(
+                    recipient=user,
+                    dedup_key=f"weekly-highlight-{church.pk}-{iso_year}-W{iso_week}",
+                    defaults={
+                        "church": church,
+                        "kind": Notification.Kind.WEEKLY_DIGEST,
+                        "title": f"Weekly highlights from {church.name}",
+                        "body": f"{' and '.join(parts)}. {' · '.join(titles)}",
+                        "link": "/discover",
+                    },
+                )
+            preference.last_weekly_digest_at = now
+
+        preference.save(update_fields=("last_daily_digest_at", "last_weekly_digest_at"))
 
 
 def _save_sermon_for_user(serializer, user):
@@ -1453,12 +1682,27 @@ class ChurchViewSet(viewsets.ModelViewSet):
         if church.followers.filter(id=request.user.id).exists():
             church.followers.remove(request.user)
             FollowPreference.objects.filter(user=request.user, church=church).delete()
+            Notification.objects.filter(
+                recipient=church.owner,
+                dedup_key=f"church-follow-{church.pk}-{request.user.pk}",
+            ).delete()
             return Response({"following": False, "bell_mode": "none"})
         church.followers.add(request.user)
         preference, _ = FollowPreference.objects.get_or_create(
             user=request.user,
             church=church,
             defaults={"bell_mode": FollowPreference.BellMode.ALL},
+        )
+        actor_name = request.user.get_full_name() or request.user.username
+        _notify_activity(
+            church.owner,
+            request.user,
+            church=church,
+            kind=Notification.Kind.FOLLOW,
+            title=f"{actor_name} followed {church.name}",
+            body="You have a new follower.",
+            link=f"/church/{church.slug}",
+            dedup_key=f"church-follow-{church.pk}-{request.user.pk}",
         )
         return Response({"following": True, "bell_mode": preference.bell_mode})
 
@@ -2237,8 +2481,23 @@ class PrayerRequestViewSet(viewsets.ModelViewSet):
         prayer = self.get_object()
         if prayer.prayed_by.filter(id=request.user.id).exists():
             prayer.prayed_by.remove(request.user)
+            Notification.objects.filter(
+                recipient=prayer.author,
+                dedup_key=f"prayer-pray-{prayer.pk}-{request.user.pk}",
+            ).delete()
             return Response({"prayed": False, "prayed_count": prayer.prayed_by.count()})
         prayer.prayed_by.add(request.user)
+        actor_name = request.user.get_full_name() or request.user.username
+        _notify_activity(
+            prayer.author,
+            request.user,
+            church=prayer.church,
+            kind=Notification.Kind.PRAYER,
+            title=f"{actor_name} prayed for you",
+            body=prayer.body[:160],
+            link="/prayer-altar",
+            dedup_key=f"prayer-pray-{prayer.pk}-{request.user.pk}",
+        )
         return Response({"prayed": True, "prayed_count": prayer.prayed_by.count()})
 
     @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
@@ -2247,6 +2506,17 @@ class PrayerRequestViewSet(viewsets.ModelViewSet):
         serializer = PrayerCommentSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
         comment = PrayerComment.objects.create(prayer=prayer, author=request.user, **serializer.validated_data)
+        actor_name = request.user.get_full_name() or request.user.username
+        _notify_activity(
+            prayer.author,
+            request.user,
+            church=prayer.church,
+            kind=Notification.Kind.COMMENT,
+            title=f"{actor_name} commented on your prayer",
+            body=comment.body[:160],
+            link="/prayer-altar",
+            dedup_key=f"prayer-comment-{comment.pk}",
+        )
         return Response(PrayerCommentSerializer(comment, context={"request": request}).data, status=status.HTTP_201_CREATED)
 
 
@@ -2279,8 +2549,44 @@ class CommunityPostViewSet(viewsets.ModelViewSet):
         active = not members.filter(id=request.user.id).exists()
         if active:
             members.add(request.user)
+            actor_name = request.user.get_full_name() or request.user.username
+            kind = Notification.Kind.SOCIAL_LIKE
+            title = f"{actor_name} reacted to your post"
+            dedup_suffix = "amen"
+            if relation == "prayed_by":
+                kind = Notification.Kind.PRAYER
+                title = f"{actor_name} prayed for your post"
+                dedup_suffix = "pray"
+            elif relation == "glory_by":
+                title = f"{actor_name} glorified your post"
+                dedup_suffix = "glory"
+            elif relation == "bookmarked_by":
+                kind = Notification.Kind.BOOKMARK
+                title = f"{actor_name} saved your post"
+                dedup_suffix = "bookmark"
+            _notify_activity(
+                post.author,
+                request.user,
+                church=post.church,
+                kind=kind,
+                title=title,
+                body=post.title or post.content[:160],
+                link="/community",
+                dedup_key=f"community-{dedup_suffix}-{post.pk}-{request.user.pk}",
+            )
         else:
             members.remove(request.user)
+            dedup_suffix = {
+                "amen_by": "amen",
+                "prayed_by": "pray",
+                "glory_by": "glory",
+                "bookmarked_by": "bookmark",
+            }.get(relation)
+            if dedup_suffix:
+                Notification.objects.filter(
+                    recipient=post.author,
+                    dedup_key=f"community-{dedup_suffix}-{post.pk}-{request.user.pk}",
+                ).delete()
         return Response({response_key: active, f"{response_key}_count": members.count()})
 
     @action(detail=True, methods=["post"])
@@ -2305,6 +2611,17 @@ class CommunityPostViewSet(viewsets.ModelViewSet):
         serializer = CommunityCommentSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
         comment = CommunityComment.objects.create(post=post, author=request.user, content=serializer.validated_data["content"])
+        actor_name = request.user.get_full_name() or request.user.username
+        _notify_activity(
+            post.author,
+            request.user,
+            church=post.church,
+            kind=Notification.Kind.COMMENT,
+            title=f"{actor_name} commented on your post",
+            body=comment.content[:160],
+            link="/community",
+            dedup_key=f"community-comment-{comment.pk}",
+        )
         return Response(CommunityCommentSerializer(comment, context={"request": request}).data, status=status.HTTP_201_CREATED)
 
 

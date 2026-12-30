@@ -214,6 +214,21 @@ export default function UserProfilePage({
   const [audioHd, setAudioHd] = useState(() => readPref('gospread_pref_audio_hd'));
   const [publicProfile, setPublicProfile] = useState(() => readPref('gospread_pref_public_profile'));
 
+  useEffect(() => {
+    if (!currentUser?.isLoggedIn) return;
+    let active = true;
+    void djangoApi.getNotificationPreferences()
+      .then((preferences) => {
+        if (!active) return;
+        setNotifService(preferences.live_broadcast_alerts);
+        setNotifRhema(preferences.daily_rhema_alerts);
+      })
+      .catch((error) => console.warn('Could not load notification preferences:', error));
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.isLoggedIn]);
+
   // ── media ─────────────────────────────────────────────────────────────────
   const [savedVideos, setSavedVideos] = useState<VideoStream[]>([]);
   const [savedAudios, setSavedAudios] = useState<AudioTrack[]>([]);
@@ -978,8 +993,8 @@ export default function UserProfilePage({
 
         <div className="space-y-3 text-xs">
           {[
-            { label: 'Live service notifications', desc: 'Alerts for upcoming worship services', value: notifService, onChange: (v: boolean) => { setNotifService(v); writePref('gospread_pref_service_alerts', v); } },
-            { label: 'Daily Rhema verse', desc: 'Morning scripture delivered daily', value: notifRhema, onChange: (v: boolean) => { setNotifRhema(v); writePref('gospread_pref_daily_rhema', v); } },
+            { label: 'Live service notifications', desc: 'Alerts for upcoming worship services', value: notifService, onChange: (v: boolean) => { setNotifService(v); writePref('gospread_pref_service_alerts', v); void djangoApi.updateNotificationPreferences({ live_broadcast_alerts: v }).catch((error) => console.warn('Could not update live alerts:', error)); } },
+            { label: 'Daily Rhema verse', desc: 'Morning scripture delivered daily', value: notifRhema, onChange: (v: boolean) => { setNotifRhema(v); writePref('gospread_pref_daily_rhema', v); void djangoApi.updateNotificationPreferences({ daily_rhema_alerts: v }).catch((error) => console.warn('Could not update Daily Rhema:', error)); } },
             { label: 'HD audio quality', desc: 'Higher quality audio streaming', value: audioHd, onChange: (v: boolean) => { setAudioHd(v); writePref('gospread_pref_audio_hd', v); } },
             { label: 'Public profile', desc: 'Allow others to find and view your profile', value: publicProfile, onChange: (v: boolean) => { setPublicProfile(v); writePref('gospread_pref_public_profile', v); } },
           ].map(pref => (

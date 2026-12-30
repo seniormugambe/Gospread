@@ -771,6 +771,8 @@ export default function App() {
     }
 
     let active = true;
+    let reconnectTimer: number | null = null;
+    const streamController = new AbortController();
     const refresh = async () => {
       try {
         const inbox = await djangoApi.getNotifications();
@@ -782,11 +784,33 @@ export default function App() {
         console.warn('Could not refresh notifications:', error);
       }
     };
+
+    const connectStream = async () => {
+      try {
+        await djangoApi.streamNotifications((inbox) => {
+          if (active) {
+            setNotifications(inbox.notifications);
+            setUnreadNotificationCount(inbox.unread_count);
+          }
+        }, streamController.signal);
+      } catch (error) {
+        if (active && !(error instanceof DOMException && error.name === 'AbortError')) {
+          console.warn('Notification stream disconnected:', error);
+        }
+      }
+      if (active) {
+        reconnectTimer = window.setTimeout(connectStream, 3000);
+      }
+    };
+
     void refresh();
-    const interval = window.setInterval(refresh, 60_000);
+    void connectStream();
+    const fallbackInterval = window.setInterval(refresh, 60_000);
     return () => {
       active = false;
-      window.clearInterval(interval);
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      streamController.abort();
+      window.clearInterval(fallbackInterval);
     };
   }, [userSession.isLoggedIn]);
   const [showDownloadModal, setShowDownloadModal] = useState(false);
@@ -2960,19 +2984,52 @@ export default function App() {
         notifications={notifications}
         unreadCount={unreadNotificationCount}
         onClose={() => setShowNotificationCenter(false)}
-        onMarkRead={(notificationId) => {
+        onMarkRead={async (notificationId) => {
+          const previousNotifications = notifications;
+          const previousUnreadCount = unreadNotificationCount;
+          const target = notifications.find(item => item.id === notificationId);
+          if (!target || target.is_read) return;
+
           setNotifications(items => items.map(item => item.id === notificationId ? { ...item, is_read: true } : item));
           setUnreadNotificationCount(count => Math.max(0, count - 1));
-          void djangoApi.markNotificationRead(notificationId).catch((error) => {
+          try {
+            await djangoApi.markNotificationRead(notificationId);
+          } catch (error) {
             console.warn('Could not mark notification read:', error);
-          });
+            try {
+              const inbox = await djangoApi.getNotifications();
+              setNotifications(inbox.notifications);
+              setUnreadNotificationCount(inbox.unread_count);
+            } catch (refreshError) {
+              console.warn('Could not refresh notifications after mark-read failure:', refreshError);
+              setNotifications(previousNotifications);
+              setUnreadNotificationCount(previousUnreadCount);
+            }
+            setFollowToast('Could not mark notification as read. Please try again.');
+            window.setTimeout(() => setFollowToast(null), 3500);
+          }
         }}
-        onMarkAllRead={() => {
+        onMarkAllRead={async () => {
+          const previousNotifications = notifications;
+          const previousUnreadCount = unreadNotificationCount;
           setNotifications(items => items.map(item => ({ ...item, is_read: true })));
           setUnreadNotificationCount(0);
-          void djangoApi.markAllNotificationsRead().catch((error) => {
+          try {
+            await djangoApi.markAllNotificationsRead();
+          } catch (error) {
             console.warn('Could not mark notifications read:', error);
-          });
+            try {
+              const inbox = await djangoApi.getNotifications();
+              setNotifications(inbox.notifications);
+              setUnreadNotificationCount(inbox.unread_count);
+            } catch (refreshError) {
+              console.warn('Could not refresh notifications after mark-all failure:', refreshError);
+              setNotifications(previousNotifications);
+              setUnreadNotificationCount(previousUnreadCount);
+            }
+            setFollowToast('Could not mark notifications as read. Please try again.');
+            window.setTimeout(() => setFollowToast(null), 3500);
+          }
         }}
         onOpenNotification={(notification) => {
           setShowNotificationCenter(false);
