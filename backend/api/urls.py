@@ -11,6 +11,12 @@ from .views import (
     OnboardingQuestionsView, OnboardingView, SignupView, StreakCheckinView, VerificationApplicationView,
     VerificationAppealView, WatchProgressViewSet, WorshipSongViewSet,
 )
+from .monitoring_views import (
+    UserEngagementSummaryView, UserViewingHistoryView, UserGivingHistoryView,
+    UserCommunityActivityView, UserAudioSpaceHistoryView, PlatformAnalyticsView,
+    TopContentView, RetentionMetricsView, DonationAnalyticsView, ContentPerformanceView,
+    LiveActivityView, UserActivityTrackingView
+)
 
 router = DefaultRouter()
 router.register("churches", ChurchViewSet, basename="church")
@@ -72,5 +78,24 @@ urlpatterns = [
     path("sermons/uploads/<uuid:upload_id>/chunks/", SermonUploadChunkView.as_view(), name="sermon-upload-chunk"),
     path("sermons/uploads/<uuid:upload_id>/complete/", SermonUploadCompleteView.as_view(), name="sermon-upload-complete"),
     path("sermons/<int:sermon_id>/heartbeat/", SermonHeartbeatView.as_view(), name="sermon-heartbeat"),
+    
+    # User Interaction Monitoring - User-level endpoints
+    path("monitoring/user/engagement/", UserEngagementSummaryView.as_view(), name="user-engagement"),
+    path("monitoring/user/viewing-history/", UserViewingHistoryView.as_view(), name="user-viewing-history"),
+    path("monitoring/user/giving-history/", UserGivingHistoryView.as_view(), name="user-giving-history"),
+    path("monitoring/user/community-activity/", UserCommunityActivityView.as_view(), name="user-community-activity"),
+    path("monitoring/user/audio-spaces/", UserAudioSpaceHistoryView.as_view(), name="user-audio-spaces"),
+    
+    # Platform Analytics - Admin-only endpoints
+    path("monitoring/platform/analytics/", PlatformAnalyticsView.as_view(), name="platform-analytics"),
+    path("monitoring/analytics/top-content/", TopContentView.as_view(), name="top-content"),
+    path("monitoring/analytics/retention/", RetentionMetricsView.as_view(), name="retention-metrics"),
+    path("monitoring/analytics/donations/", DonationAnalyticsView.as_view(), name="donation-analytics"),
+    path("monitoring/analytics/content-performance/", ContentPerformanceView.as_view(), name="content-performance"),
+    path("monitoring/live-activity/", LiveActivityView.as_view(), name="live-activity"),
+    
+    # Event Tracking - User interaction tracking
+    path("monitoring/track/", UserActivityTrackingView.as_view(), name="track-interaction"),
+    
     path("", include(router.urls)),
 ]
